@@ -102,20 +102,20 @@ class DroneController:
         self.mass = mass
         self.g = 9.81
         
-        # Contrôleurs de position (gains équilibrés pour tests ET waypoints)
-        self.pos_x_controller = PIDController(kp=1.2, ki=0.1, kd=0.5, output_limit=3.5)
-        self.pos_y_controller = PIDController(kp=1.2, ki=0.1, kd=0.5, output_limit=3.5)
-        self.pos_z_controller = PIDController(kp=1.8, ki=0.12, kd=0.6, output_limit=4.0)
+        # Contrôleurs de position (gains optimisés pour stabilité et précision)
+        self.pos_x_controller = PIDController(kp=0.6, ki=0.03, kd=1.0, output_limit=2.5)
+        self.pos_y_controller = PIDController(kp=0.6, ki=0.03, kd=1.0, output_limit=2.5)
+        self.pos_z_controller = PIDController(kp=1.5, ki=0.1, kd=0.7, output_limit=4.0)
         
         # Contrôleurs de vitesse (gains équilibrés pour réactivité)
-        self.vel_x_controller = PIDController(kp=1.0, ki=0.0, kd=0.3, output_limit=3.0)
-        self.vel_y_controller = PIDController(kp=1.0, ki=0.0, kd=0.3, output_limit=3.0)
-        self.vel_z_controller = PIDController(kp=1.5, ki=0.1, kd=0.4, output_limit=4.0)
+        self.vel_x_controller = PIDController(kp=0.6, ki=0.0, kd=0.7, output_limit=2.0)
+        self.vel_y_controller = PIDController(kp=0.6, ki=0.0, kd=0.7, output_limit=2.0)
+        self.vel_z_controller = PIDController(kp=1.4, ki=0.08, kd=0.5, output_limit=4.0)
         
         # Contrôleurs d'attitude (gains robustes pour la stabilité)
-        self.roll_controller = PIDController(kp=3.0, ki=0.0, kd=0.7, output_limit=3.0)
-        self.pitch_controller = PIDController(kp=3.0, ki=0.0, kd=0.7, output_limit=3.0)
-        self.yaw_controller = PIDController(kp=2.0, ki=0.0, kd=0.5, output_limit=2.5)
+        self.roll_controller = PIDController(kp=2.5, ki=0.0, kd=0.9, output_limit=2.5)
+        self.pitch_controller = PIDController(kp=2.5, ki=0.0, kd=0.9, output_limit=2.5)
+        self.yaw_controller = PIDController(kp=1.8, ki=0.0, kd=0.7, output_limit=2.0)
     
     def reset(self):
         """Remet à zéro tous les contrôleurs"""

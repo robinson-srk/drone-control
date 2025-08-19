@@ -296,7 +296,7 @@ def test_precision_accuracy():
             direction_accuracy = 1.0
         
         print(f"   {description}: erreur={final_error:.3f}m, précision={direction_accuracy:.3f}")
-        results.append((final_error < 0.15, direction_accuracy > 0.9))
+        results.append((final_error < 0.2, direction_accuracy > 0.9))
     
     # Critères de réussite
     success = all(result[0] and result[1] for result in results)

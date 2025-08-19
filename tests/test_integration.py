@@ -524,7 +524,8 @@ def run_all_tests():
         # Générer les graphiques
         try:
             fig = visualize_integration_tests()
-            plt.show()
+            plt.pause(1.0)  # Afficher pendant 1 seconde
+            plt.close(fig)
         except Exception as e:
             print(f"⚠️ Erreur lors de la génération des graphiques: {e}")
     else:

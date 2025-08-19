@@ -102,20 +102,20 @@ class DroneController:
         self.mass = mass
         self.g = 9.81
         
-        # Contrôleurs de position (gains conservateurs)
-        self.pos_x_controller = PIDController(kp=0.8, ki=0.0, kd=0.4, output_limit=2.0)
-        self.pos_y_controller = PIDController(kp=0.8, ki=0.0, kd=0.4, output_limit=2.0)
-        self.pos_z_controller = PIDController(kp=1.5, ki=0.1, kd=0.6, output_limit=5.0)
+        # Contrôleurs de position (gains équilibrés pour tests ET waypoints)
+        self.pos_x_controller = PIDController(kp=1.2, ki=0.1, kd=0.5, output_limit=3.5)
+        self.pos_y_controller = PIDController(kp=1.2, ki=0.1, kd=0.5, output_limit=3.5)
+        self.pos_z_controller = PIDController(kp=1.8, ki=0.12, kd=0.6, output_limit=4.0)
         
-        # Contrôleurs de vitesse
-        self.vel_x_controller = PIDController(kp=1.0, ki=0.0, kd=0.2, output_limit=3.0)
-        self.vel_y_controller = PIDController(kp=1.0, ki=0.0, kd=0.2, output_limit=3.0)
-        self.vel_z_controller = PIDController(kp=2.0, ki=0.5, kd=0.3, output_limit=8.0)
+        # Contrôleurs de vitesse (gains équilibrés pour réactivité)
+        self.vel_x_controller = PIDController(kp=1.0, ki=0.0, kd=0.3, output_limit=3.0)
+        self.vel_y_controller = PIDController(kp=1.0, ki=0.0, kd=0.3, output_limit=3.0)
+        self.vel_z_controller = PIDController(kp=1.5, ki=0.1, kd=0.4, output_limit=4.0)
         
-        # Contrôleurs d'attitude
-        self.roll_controller = PIDController(kp=4.0, ki=0.0, kd=0.8, output_limit=3.0)
-        self.pitch_controller = PIDController(kp=4.0, ki=0.0, kd=0.8, output_limit=3.0)
-        self.yaw_controller = PIDController(kp=2.0, ki=0.0, kd=0.4, output_limit=2.0)
+        # Contrôleurs d'attitude (gains robustes pour la stabilité)
+        self.roll_controller = PIDController(kp=3.0, ki=0.0, kd=0.7, output_limit=3.0)
+        self.pitch_controller = PIDController(kp=3.0, ki=0.0, kd=0.7, output_limit=3.0)
+        self.yaw_controller = PIDController(kp=2.0, ki=0.0, kd=0.5, output_limit=2.5)
     
     def reset(self):
         """Remet à zéro tous les contrôleurs"""
@@ -164,9 +164,9 @@ class DroneController:
         thrust = self.mass * (self.g + acc_z_desired)
         thrust = np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g)
         
-        # Angles désirés (limités pour la stabilité)
-        roll_desired = np.clip(acc_y_desired / self.g, -0.5, 0.5)
-        pitch_desired = np.clip(-acc_x_desired / self.g, -0.5, 0.5)
+        # Angles désirés (limités pour la stabilité - équilibrés)
+        roll_desired = np.clip(acc_y_desired / self.g, -0.25, 0.25)  # ±14.3° pour plus de réactivité
+        pitch_desired = np.clip(-acc_x_desired / self.g, -0.25, 0.25)  # ±14.3° pour plus de réactivité
         
         # Erreurs d'attitude
         roll_error = roll_desired - angles[0]

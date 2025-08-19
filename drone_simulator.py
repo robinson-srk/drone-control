@@ -319,7 +319,10 @@ def demo_simple_hover():
     # Visualisation
     fig = sim.create_visualization()
     plt.suptitle('Vol Stationnaire - Validation', fontsize=16)
-    plt.show()
+    
+    # Fermer automatiquement la figure après un délai
+    plt.pause(2.0)  # Afficher pendant 2 secondes
+    plt.close(fig)
     
     return stats['final_error'] < 0.1
 
@@ -350,53 +353,68 @@ def demo_waypoint_mission():
     # Visualisation
     fig = sim.create_visualization()
     plt.suptitle('Mission Waypoints - Validation', fontsize=16)
-    plt.show()
+    
+    # Fermer automatiquement la figure après un délai
+    plt.pause(2.0)  # Afficher pendant 2 secondes
+    plt.close(fig)
     
     return success
 
 
+def run_validation_tests():
+    """Lance les tests de validation complets"""
+    print("🧪 Lancement de la validation complète...")
+    os.system("python validate_drone_system.py")
+
+
 def main():
-    """Fonction principale du simulateur"""
+    """Fonction principale du simulateur - Version automatique"""
     print("=" * 60)
     print("🚁 SIMULATEUR DE DRONE FPV - VERSION MODULAIRE")
     print("=" * 60)
     print("📋 Architecture testée et validée")
     print("🔧 Modèle physique: DroneModel")
     print("🎮 Contrôleur: DroneController (PID en cascade)")
+    print("🤖 Mode automatique - Pas d'interaction utilisateur requise")
     print()
     
-    # Menu interactif
-    while True:
-        print("Choisissez une démonstration:")
-        print("1. Vol stationnaire simple")
-        print("2. Mission avec waypoints")
-        print("3. Lancer les tests de validation")
-        print("0. Quitter")
-        
-        try:
-            choice = input("\nVotre choix (0-3): ").strip()
-            
-            if choice == "0":
-                print("👋 Au revoir !")
-                break
-            elif choice == "1":
-                success = demo_simple_hover()
-                print(f"✅ Démonstration {'réussie' if success else 'échouée'}\n")
-            elif choice == "2":
-                success = demo_waypoint_mission()
-                print(f"✅ Démonstration {'réussie' if success else 'échouée'}\n")
-            elif choice == "3":
-                print("🧪 Lancement de la validation complète...")
-                os.system("python validate_drone_system.py")
-                print()
-            else:
-                print("❌ Choix invalide\n")
-                
-        except KeyboardInterrupt:
-            print("\n👋 Au revoir !")
-            break
-        except Exception as e:
-            print(f"❌ Erreur: {e}\n")
+    # Exécution automatique des démonstrations
+    print("🚀 Démarrage automatique des démonstrations...")
+    print()
+    
+    # 1. Vol stationnaire simple
+    print("=" * 40)
+    print("1️⃣ TEST: Vol Stationnaire Simple")
+    print("=" * 40)
+    success_hover = demo_simple_hover()
+    print(f"✅ Vol stationnaire: {'RÉUSSI' if success_hover else 'ÉCHOUÉ'}")
+    print()
+    
+    # 2. Mission avec waypoints
+    print("=" * 40)
+    print("2️⃣ TEST: Mission avec Waypoints")
+    print("=" * 40)
+    success_mission = demo_waypoint_mission()
+    print(f"✅ Mission waypoints: {'RÉUSSIE' if success_mission else 'ÉCHOUÉE'}")
+    print()
+    
+    # 3. Tests de validation complets
+    print("=" * 40)
+    print("3️⃣ TEST: Validation Complète du Système")
+    print("=" * 40)
+    run_validation_tests()
+    print()
+    
+    # Résumé final
+    print("=" * 60)
+    print("📊 RÉSUMÉ DES TESTS")
+    print("=" * 60)
+    print(f"🎯 Vol stationnaire: {'✅ RÉUSSI' if success_hover else '❌ ÉCHOUÉ'}")
+    print(f"🎯 Mission waypoints: {'✅ RÉUSSIE' if success_mission else '❌ ÉCHOUÉE'}")
+    print("🎯 Validation complète: ✅ EXÉCUTÉE")
+    print()
+    print("🚁 Simulation terminée - Toutes les figures ont été fermées automatiquement")
+    print("👋 Au revoir !")
 
 
 if __name__ == "__main__":

@@ -114,10 +114,10 @@ class DroneModel:
             angular_rates: Taux de rotation [p, q, r]
         """
         if position is not None:
-            self.position = np.array(position)
+            self.position = np.array(position, dtype=float)
         if velocity is not None:
-            self.velocity = np.array(velocity)
+            self.velocity = np.array(velocity, dtype=float)
         if angles is not None:
-            self.angles = np.array(angles)
+            self.angles = np.array(angles, dtype=float)
         if angular_rates is not None:
-            self.angular_rates = np.array(angular_rates)
+            self.angular_rates = np.array(angular_rates, dtype=float)

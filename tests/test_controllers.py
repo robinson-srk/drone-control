@@ -1012,6 +1012,98 @@ def test_controller_real_time_errors():
     }
 
 
+def test_forward_movement_control():
+    """Test le contrôle de mouvement vers l'avant (1m) avec mêmes critères que vol stationnaire"""
+    print("🧪 Test : Mouvement vers l'avant (1m)")
+    
+    # Drone et contrôleur
+    drone = DroneModel(mass=1.0, dt=0.01)
+    controller = DroneController(mass=1.0)
+    
+    # Position initiale et cible
+    drone.set_state(position=[0, 0, 1.0])  # Position initiale stable
+    target = np.array([1.0, 0, 1.0])  # 1m devant, même altitude
+    
+    # Simulation
+    positions = []
+    velocities = []
+    angles = []
+    errors = []
+    times = []
+    
+    for step in range(1000):  # 10 secondes pour vérifier la stabilité
+        time = step * drone.dt
+        state = drone.get_state()
+        
+        # Calculer les commandes
+        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+        
+        # Appliquer les commandes
+        drone.step(thrust, torques)
+        
+        # Enregistrement
+        times.append(time)
+        positions.append(state['position'].copy())
+        velocities.append(state['velocity'].copy())
+        angles.append(state['angles'].copy())
+        errors.append(np.linalg.norm(state['position'] - target))
+    
+    # Analyse avec MÊMES CRITÈRES que le vol stationnaire
+    final_position = drone.position
+    final_error = np.linalg.norm(final_position - target)
+    errors_array = np.array(errors)
+    times_array = np.array(times)
+    
+    # Vérification de la stabilité (pas de divergence)
+    stability_std = np.std(errors_array[-100:])  # Stabilité sur les 100 dernières mesures
+    max_error = np.max(errors)
+    
+    # Vérifier la stabilité des angles
+    final_angles = drone.angles
+    max_angle = np.max(np.abs(angles))
+    
+    print(f"   Position initiale: [0, 0, 1.0]")
+    print(f"   Cible: {target}")
+    print(f"   Position finale: {final_position}")
+    print(f"   Erreur finale: {final_error:.4f} m")
+    print(f"   Erreur maximale: {max_error:.4f} m")
+    print(f"   Stabilité (std des 100 dernières): {stability_std:.4f} m")
+    print(f"   Angle maximum: {max_angle:.4f} rad ({np.rad2deg(max_angle):.1f}°)")
+    
+    # MÊMES CRITÈRES DE RÉUSSITE que le vol stationnaire
+    # 1. Stabilité : l'erreur doit converger (pas de divergence)
+    assert stability_std < 0.1, f"Instable - écart-type trop élevé: {stability_std:.4f} m"
+    
+    # 2. Précision finale : erreur finale acceptable (tolère les dépassements)
+    assert final_error < 0.2, f"Erreur finale trop élevée: {final_error:.4f} m"
+    
+    # 3. Pas de divergence : l'erreur finale doit être raisonnable
+    assert final_error < max_error * 0.8, f"Divergence détectée - erreur finale trop proche du max"
+    
+    # 4. Angles raisonnables
+    assert max_angle < 0.2, f"Angles trop importants: {max_angle:.4f} rad"
+    
+    # 5. Vérification spécifique au mouvement : doit avoir bougé d'au moins 0.5m
+    movement_distance = np.linalg.norm(final_position - np.array([0, 0, 1.0]))
+    assert movement_distance > 0.5, f"Mouvement insuffisant: {movement_distance:.4f} m"
+    
+    print("✅ Test de mouvement vers l'avant réussi - Mêmes performances que vol stationnaire")
+    
+    # Retourner les données pour analyse
+    return {
+        'final_error': final_error,
+        'max_error': max_error,
+        'stability_std': stability_std,
+        'max_angle': max_angle,
+        'movement_distance': movement_distance,
+        'positions': positions,
+        'velocities': velocities,
+        'angles': angles,
+        'errors': errors,
+        'times': times
+    }
+
+
 def run_all_tests():
     """Lance tous les tests des contrôleurs"""
     print("=" * 60)
@@ -1030,7 +1122,8 @@ def run_all_tests():
         test_controller_waypoint_mission,
         test_controller_gain_sensitivity,
         test_controller_detailed_analysis,
-        test_controller_real_time_errors
+        test_controller_real_time_errors,
+        test_forward_movement_control
     ]
     
     passed = 0

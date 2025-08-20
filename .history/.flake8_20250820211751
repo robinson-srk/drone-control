@@ -1,0 +1,27 @@
+[flake8]
+# Configuration Flake8 pour le projet drone FPV
+max-line-length = 88
+extend-ignore = 
+    # E203: whitespace before ':' (conflict avec black)
+    E203,
+    # W503: line break before binary operator (conflict avec black)
+    W503,
+    # E501: line too long (géré par black)
+    E501
+
+exclude = 
+    .git,
+    __pycache__,
+    venv,
+    .venv,
+    build,
+    dist,
+    .history
+
+per-file-ignores =
+    # Tests peuvent avoir des imports non utilisés
+    tests/*.py:F401,F811
+    # Scripts de validation peuvent avoir des imports complexes
+    validate_*.py:F401
+
+max-complexity = 10

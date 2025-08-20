@@ -10,8 +10,8 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.drone_model import DroneModel
-from src.controllers import DroneController
+from src.core.drone_model import DroneModel
+from src.core.controllers import DroneController
 
 def test_forward_movement():
     """Test mouvement vers l'avant (X+)"""

@@ -190,7 +190,7 @@ def test_improved_controller():
     drone = DroneModel(mass=1.0, dt=0.01)
     
     # Contrôleur temporaire avec gains ajustés
-    from controllers import PIDController
+    from src.core.controllers import PIDController
     
     # Contrôleur de position plus conservateur
     pos_x_controller = PIDController(kp=0.2, ki=0.01, kd=0.1, output_limit=1.0)
@@ -242,14 +242,14 @@ def test_improved_controller():
         vel_error = -state['velocity']  # Vitesse cible = 0
         
         # Contrôle de position
-        acc_x_desired = pos_x_controller.compute(pos_error[0], dt=drone.dt)
-        acc_y_desired = pos_y_controller.compute(pos_error[1], dt=drone.dt)
-        acc_z_desired = pos_z_controller.compute(pos_error[2], dt=drone.dt)
+        acc_x_desired = pos_x_controller.update(pos_error[0], dt=drone.dt)
+        acc_y_desired = pos_y_controller.update(pos_error[1], dt=drone.dt)
+        acc_z_desired = pos_z_controller.update(pos_error[2], dt=drone.dt)
         
         # Contrôle de vitesse
-        acc_x_desired += vel_x_controller.compute(vel_error[0], dt=drone.dt)
-        acc_y_desired += vel_y_controller.compute(vel_error[1], dt=drone.dt)
-        acc_z_desired += vel_z_controller.compute(vel_error[2], dt=drone.dt)
+        acc_x_desired += vel_x_controller.update(vel_error[0], dt=drone.dt)
+        acc_y_desired += vel_y_controller.update(vel_error[1], dt=drone.dt)
+        acc_z_desired += vel_z_controller.update(vel_error[2], dt=drone.dt)
         
         # Calcul des angles désirés (très conservateurs)
         roll_desired = np.clip(acc_y_desired / drone.g, -0.2, 0.2)  # ±11.5°
@@ -260,9 +260,9 @@ def test_improved_controller():
         angle_error = np.array([roll_desired, pitch_desired, yaw_desired]) - state['angles']
         angular_rate_error = -state['angular_rates']
         
-        roll_torque = roll_controller.compute(angle_error[0], dt=drone.dt)
-        pitch_torque = pitch_controller.compute(angle_error[1], dt=drone.dt)
-        yaw_torque = yaw_controller.compute(angle_error[2], dt=drone.dt)
+        roll_torque = roll_controller.update(angle_error[0], dt=drone.dt)
+        pitch_torque = pitch_controller.update(angle_error[1], dt=drone.dt)
+        yaw_torque = yaw_controller.update(angle_error[2], dt=drone.dt)
         
         # Ajouter le contrôle de vitesse angulaire
         roll_torque += 0.3 * angular_rate_error[0]

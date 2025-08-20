@@ -12,8 +12,8 @@ from pathlib import Path
 import importlib.util
 
 # Ajouter les chemins nécessaires
-sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
-sys.path.append(os.path.join(os.path.dirname(__file__), 'tests'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'tests'))
 
 # Créer les dossiers de sortie si nécessaire
 os.makedirs('tests', exist_ok=True)
@@ -128,8 +128,8 @@ def run_quick_smoke_test():
     print_section("Test de Fonctionnement Rapide")
     
     try:
-        from drone_model import DroneModel
-        from controllers import DroneController
+        from src.core.drone_model import DroneModel
+        from src.core.controllers import DroneController
         
         # Test basique
         print("   Initialisation du drone...")

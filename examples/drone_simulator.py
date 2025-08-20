@@ -13,8 +13,12 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 import time
 
-from drone_model import DroneModel
-from controllers import DroneController
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+
+from src.core.drone_model import DroneModel
+from src.core.controllers import DroneController
 
 
 class DroneSimulator:

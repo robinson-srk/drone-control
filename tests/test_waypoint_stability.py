@@ -6,12 +6,13 @@ Identifie les causes de divergence et teste des corrections
 
 import sys
 import os
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
 import matplotlib.pyplot as plt
-from drone_model import DroneModel
-from controllers import DroneController
+
+from src.core.drone_model import DroneModel
+from src.core.controllers import DroneController
 
 
 def test_waypoint_stability():

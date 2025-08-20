@@ -5,13 +5,14 @@ Tests d'intégration pour le système complet drone + contrôleur
 
 import sys
 import os
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
 import matplotlib.pyplot as plt
-from drone_model import DroneModel
-from controllers import DroneController
 import time
+
+from src.core.drone_model import DroneModel
+from src.core.controllers import DroneController
 
 
 class SimulationRecorder:

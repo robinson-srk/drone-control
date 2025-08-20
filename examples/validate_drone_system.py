@@ -98,8 +98,8 @@ def check_file_structure():
     print_section("Vérification de la Structure")
     
     required_files = [
-        'src/drone_model.py',
-        'src/controllers.py',
+        'src/core/drone_model.py',
+        'src/core/controllers.py',
         'tests/test_drone_model.py',
         'tests/test_controllers.py',
         'tests/test_integration.py',

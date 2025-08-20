@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""
+Modèle physique du drone quadricoptère
+Version améliorée avec dataclasses, typage et paramètres organisés
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Tuple, Dict, Any, Optional
+import numpy as np
+from numpy.typing import NDArray
+
+
+@dataclass
+class DroneParameters:
+    """
+    Paramètres physiques du drone avec unités spécifiées
+    """
+    # Paramètres de masse et inertie
+    mass: float = 1.0                    # [kg] - Masse totale du drone
+    inertia_roll: float = 0.1            # [kg⋅m²] - Moment d'inertie autour de l'axe X (roll)
+    inertia_pitch: float = 0.1           # [kg⋅m²] - Moment d'inertie autour de l'axe Y (pitch)
+    inertia_yaw: float = 0.1             # [kg⋅m²] - Moment d'inertie autour de l'axe Z (yaw)
+    
+    # Paramètres physiques
+    gravity: float = 9.81                 # [m/s²] - Accélération gravitationnelle
+    dt: float = 0.01                     # [s] - Pas de temps de simulation
+    
+    # Limites de sécurité
+    max_roll_angle: float = np.pi        # [rad] - Angle de roll maximum (±180°)
+    max_pitch_angle: float = np.pi       # [rad] - Angle de pitch maximum (±180°)
+    max_yaw_angle: float = np.pi         # [rad] - Angle de yaw maximum (±180°)
+    
+    # Paramètres de contrôle
+    max_thrust: float = 20.0             # [N] - Poussée maximale
+    min_thrust: float = 0.0              # [N] - Poussée minimale
+    max_torque: float = 2.0              # [N⋅m] - Couple maximum par axe
+
+
+@dataclass
+class DroneState:
+    """
+    État complet du drone avec unités spécifiées
+    """
+    # Position et orientation
+    position: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))      # [m] - Position [x, y, z]
+    velocity: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))      # [m/s] - Vitesse [vx, vy, vz]
+    angles: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))        # [rad] - Angles [roll, pitch, yaw]
+    angular_rates: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3)) # [rad/s] - Taux de rotation [p, q, r]
+    
+    def __post_init__(self) -> None:
+        """Validation des types après initialisation"""
+        self.position = np.asarray(self.position, dtype=np.float64)
+        self.velocity = np.asarray(self.velocity, dtype=np.float64)
+        self.angles = np.asarray(self.angles, dtype=np.float64)
+        self.angular_rates = np.asarray(self.angular_rates, dtype=np.float64)
+    
+    def copy(self) -> 'DroneState':
+        """Retourne une copie profonde de l'état"""
+        return DroneState(
+            position=self.position.copy(),
+            velocity=self.velocity.copy(),
+            angles=self.angles.copy(),
+            angular_rates=self.angular_rates.copy()
+        )
+
+
+class DroneModel:
+    """
+    Modèle physique amélioré d'un drone quadricoptère
+    Utilise des dataclasses pour une meilleure organisation et typage
+    """
+    
+    def __init__(self, mass: float = 1.0, dt: float = 0.01, params: Optional[DroneParameters] = None) -> None:
+        """
+        Initialise le modèle de drone
+        
+        Args:
+            mass: Masse du drone [kg] (maintenu pour compatibilité)
+            dt: Pas de temps [s] (maintenu pour compatibilité)
+            params: Paramètres du drone (utilise les valeurs par défaut si None)
+        """
+        # Créer les paramètres avec les valeurs fournies ou par défaut
+        if params is None:
+            self.params = DroneParameters(mass=mass, dt=dt)
+        else:
+            # Mettre à jour les paramètres fournis avec mass et dt
+            params.mass = mass
+            params.dt = dt
+            self.params = params
+        
+        self.state: DroneState = DroneState()
+        
+        # Vecteur des moments d'inertie [kg⋅m²]
+        self._inertia_vector: NDArray[np.float64] = np.array([
+            self.params.inertia_roll,
+            self.params.inertia_pitch,
+            self.params.inertia_yaw
+        ], dtype=np.float64)
+    
+    def reset(self) -> None:
+        """Remet le drone à l'état initial"""
+        self.state = DroneState()
+    
+    def step(self, thrust: float, torques: NDArray[np.float64]) -> None:
+        """
+        Effectue une étape de simulation
+        
+        Args:
+            thrust: Poussée totale [N] (vers le haut du drone)
+            torques: Couple [τx, τy, τz] [N⋅m] pour roll, pitch, yaw
+        """
+        # Validation des entrées
+        thrust = np.clip(thrust, self.params.min_thrust, self.params.max_thrust)
+        torques = np.asarray(torques, dtype=np.float64)
+        torques = np.clip(torques, -self.params.max_torque, self.params.max_torque)
+        
+        # 1. DYNAMIQUE ROTATIONNELLE
+        # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
+        angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
+        
+        # Intégration des taux de rotation [rad/s]
+        self.state.angular_rates += angular_acceleration * self.params.dt
+        
+        # Intégration des angles [rad]
+        self.state.angles += self.state.angular_rates * self.params.dt
+        
+        # Limitation des angles pour éviter les singularités
+        self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
+        self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
+        self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
+        
+        # 2. DYNAMIQUE TRANSITIONNELLE
+        # Matrice de rotation du corps vers le monde
+        rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
+        
+        # Force de poussée dans le repère monde [N]
+        thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
+        thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
+        
+        # Forces totales dans le repère monde [N]
+        gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
+        total_forces: NDArray[np.float64] = thrust_world + gravity_force
+        
+        # Accélération [m/s²] = Force [N] / Masse [kg]
+        acceleration: NDArray[np.float64] = total_forces / self.params.mass
+        
+        # Intégration de la vitesse [m/s]
+        self.state.velocity += acceleration * self.params.dt
+        
+        # Intégration de la position [m]
+        self.state.position += self.state.velocity * self.params.dt
+    
+    def _compute_rotation_matrix(self) -> NDArray[np.float64]:
+        """
+        Calcule la matrice de rotation du repère corps vers le repère monde
+        Convention ZYX (yaw, pitch, roll)
+        
+        Returns:
+            NDArray[np.float64]: Matrice de rotation 3x3
+        """
+        roll, pitch, yaw = self.state.angles
+        
+        # Matrices de rotation élémentaires
+        # Rotation autour de l'axe X (roll)
+        Rx: NDArray[np.float64] = np.array([
+            [1.0, 0.0, 0.0],
+            [0.0, np.cos(roll), np.sin(roll)],
+            [0.0, -np.sin(roll), np.cos(roll)]
+        ], dtype=np.float64)
+        
+        # Rotation autour de l'axe Y (pitch)
+        Ry: NDArray[np.float64] = np.array([
+            [np.cos(pitch), 0.0, -np.sin(pitch)],
+            [0.0, 1.0, 0.0],
+            [np.sin(pitch), 0.0, np.cos(pitch)]
+        ], dtype=np.float64)
+        
+        # Rotation autour de l'axe Z (yaw)
+        Rz: NDArray[np.float64] = np.array([
+            [np.cos(yaw), -np.sin(yaw), 0.0],
+            [np.sin(yaw), np.cos(yaw), 0.0],
+            [0.0, 0.0, 1.0]
+        ], dtype=np.float64)
+        
+        # Composition des rotations: R = Rz @ Ry @ Rx
+        return Rz @ Ry @ Rx
+    
+    def get_state(self) -> Dict[str, NDArray[np.float64]]:
+        """
+        Retourne l'état complet du drone
+        
+        Returns:
+            Dict[str, NDArray[np.float64]]: État du drone avec position [m], vitesse [m/s], angles [rad], etc.
+        """
+        return {
+            'position': self.state.position.copy(),           # [m] - Position [x, y, z]
+            'velocity': self.state.velocity.copy(),           # [m/s] - Vitesse [vx, vy, vz]
+            'angles': self.state.angles.copy(),               # [rad] - Angles [roll, pitch, yaw]
+            'angular_rates': self.state.angular_rates.copy(), # [rad/s] - Taux de rotation [p, q, r]
+            'rotation_matrix': self._compute_rotation_matrix() # [-] - Matrice de rotation 3x3
+        }
+    
+    def set_state(self, 
+                  position: Optional[List[float]] = None,
+                  velocity: Optional[List[float]] = None,
+                  angles: Optional[List[float]] = None,
+                  angular_rates: Optional[List[float]] = None) -> None:
+        """
+        Définit l'état du drone
+        
+        Args:
+            position: Position [x, y, z] en [m]
+            velocity: Vitesse [vx, vy, vz] en [m/s]
+            angles: Angles [roll, pitch, yaw] en [rad]
+            angular_rates: Taux de rotation [p, q, r] en [rad/s]
+        """
+        if position is not None:
+            self.state.position = np.asarray(position, dtype=np.float64)
+        if velocity is not None:
+            self.state.velocity = np.asarray(velocity, dtype=np.float64)
+        if angles is not None:
+            self.state.angles = np.asarray(angles, dtype=np.float64)
+        if angular_rates is not None:
+            self.state.angular_rates = np.asarray(angular_rates, dtype=np.float64)
+    
+    def get_parameters(self) -> DroneParameters:
+        """
+        Retourne les paramètres actuels du drone
+        
+        Returns:
+            DroneParameters: Paramètres du drone
+        """
+        return self.params
+    
+    def update_parameters(self, new_params: DroneParameters) -> None:
+        """
+        Met à jour les paramètres du drone
+        
+        Args:
+            new_params: Nouveaux paramètres
+        """
+        self.params = new_params
+        self._inertia_vector = np.array([
+            self.params.inertia_roll,
+            self.params.inertia_pitch,
+            self.params.inertia_yaw
+        ], dtype=np.float64)
+    
+    @property
+    def position(self) -> NDArray[np.float64]:
+        """Position actuelle [m]"""
+        return self.state.position
+    
+    @property
+    def velocity(self) -> NDArray[np.float64]:
+        """Vitesse actuelle [m/s]"""
+        return self.state.velocity
+    
+    @property
+    def angles(self) -> NDArray[np.float64]:
+        """Angles actuels [rad]"""
+        return self.state.angles
+    
+    @property
+    def mass(self) -> float:
+        """Masse du drone [kg]"""
+        return self.params.mass
+    
+    @property
+    def g(self) -> float:
+        """Accélération gravitationnelle [m/s²]"""
+        return self.params.gravity

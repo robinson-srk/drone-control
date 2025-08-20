@@ -342,7 +342,7 @@ def demo_waypoint_mission():
         [0, 0, 1]     # Atterrissage
     ]
     
-    success = sim.run_mission(waypoints, waypoint_time=4.0)
+    success = sim.run_mission(waypoints, waypoint_time=10.0)
     
     # Statistiques
     stats = sim.get_performance_stats()

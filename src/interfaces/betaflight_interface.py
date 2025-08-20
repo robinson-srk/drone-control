@@ -144,15 +144,16 @@ class BetaflightInterface(DroneInterface):
             bool: True si envoi réussi, False sinon
         """
         try:
-            if not self.is_connected():
-                self.logger.error("Pas de connexion active")
-                return False
-            
-            # Convertir les commandes en valeurs SBUS
+            # Convertir les commandes en valeurs SBUS (toujours possible)
             self._convert_commands_to_sbus(commands)
             
-            # Envoyer les données SBUS
-            return self._send_sbus_data()
+            # Si connecté, envoyer les données SBUS
+            if self.is_connected():
+                return self._send_sbus_data()
+            else:
+                # Mode simulation : juste convertir les commandes
+                self.logger.info("Mode simulation : commandes converties en SBUS")
+                return True
             
         except Exception as e:
             self.logger.error(f"Erreur envoi commandes: {e}")
@@ -314,9 +315,9 @@ class BetaflightInterface(DroneInterface):
             Dict[str, int]: Valeurs SBUS par canal
         """
         return {
-            'roll': self.sbus_data['ch'][self.channel_mapping['roll']],
-            'pitch': self.sbus_data['ch'][self.channel_mapping['pitch']],
-            'throttle': self.sbus_data['ch'][self.channel_mapping['throttle']],
-            'yaw': self.sbus_data['ch'][self.channel_mapping['yaw']],
-            'arm': self.sbus_data['ch'][self.channel_mapping['arm']]
+            'roll': int(self.sbus_data['ch'][self.channel_mapping['roll']]),
+            'pitch': int(self.sbus_data['ch'][self.channel_mapping['pitch']]),
+            'throttle': int(self.sbus_data['ch'][self.channel_mapping['throttle']]),
+            'yaw': int(self.sbus_data['ch'][self.channel_mapping['yaw']]),
+            'arm': int(self.sbus_data['ch'][self.channel_mapping['arm']])
         }

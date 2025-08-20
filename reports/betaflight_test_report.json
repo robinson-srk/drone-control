@@ -1,0 +1,11 @@
+{
+  "timestamp": "2025-08-20 23:14:15",
+  "interface_status": {
+    "connected": false,
+    "serial_port": "COM3",
+    "baud_rate": 115200,
+    "sbus_frequency": 100.0,
+    "last_sbus_time": 0.0,
+    "sbus_data": {
+      "ch": [
+        

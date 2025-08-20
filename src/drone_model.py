@@ -37,6 +37,13 @@ class DroneParameters:
     
     # Paramètres de latence système
     command_latency: float = 0.010       # [s] - Latence de commande (10ms typique Betaflight)
+    
+    # Paramètres de bruit et latence de mesure
+    measurement_latency: float = 0.010   # [s] - Latence de mesure (10ms typique)
+    position_noise_std: float = 0.01     # [m] - Bruit position (1cm typique)
+    velocity_noise_std: float = 0.05     # [m/s] - Bruit vitesse (5cm/s typique)
+    angle_noise_std: float = 0.002       # [rad] - Bruit angle (~0.1° typique)
+    angular_rate_noise_std: float = 0.01 # [rad/s] - Bruit taux rotation (~0.6°/s typique)
 
 
 @dataclass
@@ -103,11 +110,15 @@ class DroneModel:
         # Buffer de commandes différées pour simuler la latence
         self._command_buffer: List[Tuple[float, float, NDArray[np.float64]]] = []
         self._current_time: float = 0.0
+        
+        # Buffer de mesures pour simuler la latence de mesure
+        self._measurement_buffer: List[Tuple[float, DroneState]] = []
     
     def reset(self) -> None:
         """Remet le drone à l'état initial"""
         self.state = DroneState()
         self._command_buffer.clear()
+        self._measurement_buffer.clear()
         self._current_time = 0.0
     
     def step(self, thrust: float, torques: NDArray[np.float64]) -> None:
@@ -238,12 +249,80 @@ class DroneModel:
         # Composition des rotations: R = Rz @ Ry @ Rx
         return Rz @ Ry @ Rx
     
+    def _compute_rotation_matrix_from_angles(self, angles: NDArray[np.float64]) -> NDArray[np.float64]:
+        """
+        Calcule la matrice de rotation à partir d'angles donnés
+        
+        Args:
+            angles: Angles [roll, pitch, yaw] en [rad]
+            
+        Returns:
+            NDArray[np.float64]: Matrice de rotation 3x3
+        """
+        roll, pitch, yaw = angles
+        
+        # Matrices de rotation élémentaires
+        # Rotation autour de l'axe X (roll)
+        Rx: NDArray[np.float64] = np.array([
+            [1.0, 0.0, 0.0],
+            [0.0, np.cos(roll), np.sin(roll)],
+            [0.0, -np.sin(roll), np.cos(roll)]
+        ], dtype=np.float64)
+        
+        # Rotation autour de l'axe Y (pitch)
+        Ry: NDArray[np.float64] = np.array([
+            [np.cos(pitch), 0.0, -np.sin(pitch)],
+            [0.0, 1.0, 0.0],
+            [np.sin(pitch), 0.0, np.cos(pitch)]
+        ], dtype=np.float64)
+        
+        # Rotation autour de l'axe Z (yaw)
+        Rz: NDArray[np.float64] = np.array([
+            [np.cos(yaw), -np.sin(yaw), 0.0],
+            [np.sin(yaw), np.cos(yaw), 0.0],
+            [0.0, 0.0, 1.0]
+        ], dtype=np.float64)
+        
+        # Composition des rotations: R = Rz @ Ry @ Rx
+        return Rz @ Ry @ Rx
+    
+    def _add_measurement_noise(self, state: DroneState) -> DroneState:
+        """
+        Ajoute du bruit gaussien réaliste aux mesures
+        
+        Args:
+            state: État réel du drone
+            
+        Returns:
+            DroneState: État avec bruit ajouté
+        """
+        # Créer une copie pour ne pas modifier l'état original
+        noisy_state = state.copy()
+        
+        # Bruit sur la position [m]
+        position_noise = np.random.normal(0, self.params.position_noise_std, 3)
+        noisy_state.position += position_noise
+        
+        # Bruit sur la vitesse [m/s]
+        velocity_noise = np.random.normal(0, self.params.velocity_noise_std, 3)
+        noisy_state.velocity += velocity_noise
+        
+        # Bruit sur les angles [rad]
+        angle_noise = np.random.normal(0, self.params.angle_noise_std, 3)
+        noisy_state.angles += angle_noise
+        
+        # Bruit sur les taux de rotation [rad/s]
+        angular_rate_noise = np.random.normal(0, self.params.angular_rate_noise_std, 3)
+        noisy_state.angular_rates += angular_rate_noise
+        
+        return noisy_state
+    
     def get_state(self) -> Dict[str, NDArray[np.float64]]:
         """
-        Retourne l'état complet du drone
+        Retourne l'état RÉEL du drone (sans bruit ni latence)
         
         Returns:
-            Dict[str, NDArray[np.float64]]: État du drone avec position [m], vitesse [m/s], angles [rad], etc.
+            Dict[str, NDArray[np.float64]]: État réel du drone
         """
         return {
             'position': self.state.position.copy(),           # [m] - Position [x, y, z]
@@ -251,6 +330,49 @@ class DroneModel:
             'angles': self.state.angles.copy(),               # [rad] - Angles [roll, pitch, yaw]
             'angular_rates': self.state.angular_rates.copy(), # [rad/s] - Taux de rotation [p, q, r]
             'rotation_matrix': self._compute_rotation_matrix() # [-] - Matrice de rotation 3x3
+        }
+    
+    def get_perceived_state(self) -> Dict[str, NDArray[np.float64]]:
+        """
+        Retourne l'état PERÇU par l'extérieur (avec bruit et latence de mesure)
+        
+        Returns:
+            Dict[str, NDArray[np.float64]]: État perçu avec bruit et latence
+        """
+        # RÉCUPÉRER LA MESURE LA PLUS RÉCENTE DISPONIBLE
+        current_measurement_time = self._current_time - self.params.measurement_latency
+        
+        # Chercher la mesure la plus proche dans le temps
+        best_measurement = None
+        best_time_diff = float('inf')
+        
+        for measurement_time, measurement_state in self._measurement_buffer:
+            time_diff = abs(measurement_time - current_measurement_time)
+            if time_diff < best_time_diff:
+                best_time_diff = time_diff
+                best_measurement = measurement_state
+        
+        # Si aucune mesure disponible, utiliser l'état actuel
+        if best_measurement is None:
+            best_measurement = self.state
+        
+        # AJOUTER DU BRUIT GAUSSIEN RÉALISTE
+        noisy_state = self._add_measurement_noise(best_measurement)
+        
+        # RETOURNER L'ÉTAT PERÇU
+        return {
+            'position': noisy_state.position,                 # [m] - Position perçue avec bruit
+            'velocity': noisy_state.velocity,                 # [m/s] - Vitesse perçue avec bruit
+            'angles': noisy_state.angles,                     # [rad] - Angles perçus avec bruit
+            'angular_rates': noisy_state.angular_rates,       # [rad/s] - Taux perçus avec bruit
+            'rotation_matrix': self._compute_rotation_matrix_from_angles(noisy_state.angles), # [-] - Matrice calculée
+            'measurement_time': current_measurement_time,     # [s] - Temps de la mesure
+            'noise_levels': {                                # [-] - Niveaux de bruit appliqués
+                'position_std': self.params.position_noise_std,
+                'velocity_std': self.params.velocity_noise_std,
+                'angle_std': self.params.angle_noise_std,
+                'angular_rate_std': self.params.angular_rate_noise_std
+            }
         }
     
     def set_state(self, 
@@ -348,6 +470,16 @@ class DroneModel:
     def pending_commands(self) -> int:
         """Nombre de commandes en attente dans le buffer"""
         return len(self._command_buffer)
+    
+    @property
+    def pending_measurements(self) -> int:
+        """Nombre de mesures en attente dans le buffer"""
+        return len(self._measurement_buffer)
+    
+    @property
+    def measurement_latency(self) -> float:
+        """Latence de mesure actuelle [s]"""
+        return self.params.measurement_latency
     
     @property
     def dt(self) -> float:

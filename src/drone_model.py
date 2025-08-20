@@ -34,6 +34,9 @@ class DroneParameters:
     max_thrust: float = 20.0             # [N] - Poussée maximale
     min_thrust: float = 0.0              # [N] - Poussée minimale
     max_torque: float = 2.0              # [N⋅m] - Couple maximum par axe
+    
+    # Paramètres de latence système
+    command_latency: float = 0.010       # [s] - Latence de commande (10ms typique Betaflight)
 
 
 @dataclass
@@ -96,10 +99,16 @@ class DroneModel:
             self.params.inertia_pitch,
             self.params.inertia_yaw
         ], dtype=np.float64)
+        
+        # Buffer de commandes différées pour simuler la latence
+        self._command_buffer: List[Tuple[float, float, NDArray[np.float64]]] = []
+        self._current_time: float = 0.0
     
     def reset(self) -> None:
         """Remet le drone à l'état initial"""
         self.state = DroneState()
+        self._command_buffer.clear()
+        self._current_time = 0.0
     
     def step(self, thrust: float, torques: NDArray[np.float64]) -> None:
         """
@@ -114,6 +123,50 @@ class DroneModel:
         torques = np.asarray(torques, dtype=np.float64)
         torques = np.clip(torques, -self.params.max_torque, self.params.max_torque)
         
+        # 1. DYNAMIQUE ROTATIONNELLE
+        # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
+        angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
+        
+        # Intégration des taux de rotation [rad/s]
+        self.state.angular_rates += angular_acceleration * self.params.dt
+        
+        # Intégration des angles [rad]
+        self.state.angles += self.state.angular_rates * self.params.dt
+        
+        # Limitation des angles pour éviter les singularités
+        self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
+        self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
+        self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
+        
+        # 2. DYNAMIQUE TRANSITIONNELLE
+        # Matrice de rotation du corps vers le monde
+        rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
+        
+        # Force de poussée dans le repère monde [N]
+        thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
+        thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
+        
+        # Forces totales dans le repère monde [N]
+        gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
+        total_forces: NDArray[np.float64] = thrust_world + gravity_force
+        
+        # Accélération [m/s²] = Force [N] / Masse [kg]
+        acceleration: NDArray[np.float64] = total_forces / self.params.mass
+        
+        # Intégration de la vitesse [m/s]
+        self.state.velocity += acceleration * self.params.dt
+        
+        # Intégration de la position [m]
+        self.state.position += self.state.velocity * self.params.dt
+    
+    def _apply_dynamics(self, thrust: float, torques: NDArray[np.float64]) -> None:
+        """
+        Applique la dynamique du drone (méthode interne)
+        
+        Args:
+            thrust: Poussée totale [N]
+            torques: Couple [τx, τy, τz] [N⋅m]
+        """
         # 1. DYNAMIQUE ROTATIONNELLE
         # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
         angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
@@ -280,6 +333,21 @@ class DroneModel:
     def g(self) -> float:
         """Accélération gravitationnelle [m/s²]"""
         return self.params.gravity
+    
+    @property
+    def command_latency(self) -> float:
+        """Latence de commande actuelle [s]"""
+        return self.params.command_latency
+    
+    @property
+    def current_time(self) -> float:
+        """Temps de simulation actuel [s]"""
+        return self._current_time
+    
+    @property
+    def pending_commands(self) -> int:
+        """Nombre de commandes en attente dans le buffer"""
+        return len(self._command_buffer)
     
     @property
     def dt(self) -> float:

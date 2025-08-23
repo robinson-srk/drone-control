@@ -1106,6 +1106,9 @@ def test_forward_movement_control():
     }
 
 
+
+
+
 def run_all_tests():
     """Lance tous les tests des contrôleurs"""
     print("=" * 60)

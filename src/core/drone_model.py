@@ -44,6 +44,9 @@ class DroneParameters:
     velocity_noise_std: float = 0.05     # [m/s] - Bruit vitesse (5cm/s typique)
     angle_noise_std: float = 0.002       # [rad] - Bruit angle (~0.1° typique)
     angular_rate_noise_std: float = 0.01 # [rad/s] - Bruit taux rotation (~0.6°/s typique)
+    
+    # Paramètres d'offset des capteurs (simulation d'incertitude de position initiale)
+    angle_offset: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))  # [rad] - Offset [roll, pitch, yaw]
 
 
 @dataclass
@@ -359,20 +362,24 @@ class DroneModel:
         # AJOUTER DU BRUIT GAUSSIEN RÉALISTE
         noisy_state = self._add_measurement_noise(best_measurement)
         
+        # APPLIQUER L'OFFSET DES CAPTEURS AUX ANGLES
+        angles_with_offset = noisy_state.angles + self.params.angle_offset
+        
         # RETOURNER L'ÉTAT PERÇU
         return {
             'position': noisy_state.position,                 # [m] - Position perçue avec bruit
             'velocity': noisy_state.velocity,                 # [m/s] - Vitesse perçue avec bruit
-            'angles': noisy_state.angles,                     # [rad] - Angles perçus avec bruit
+            'angles': angles_with_offset,                     # [rad] - Angles perçus avec bruit + offset
             'angular_rates': noisy_state.angular_rates,       # [rad/s] - Taux perçus avec bruit
-            'rotation_matrix': self._compute_rotation_matrix_from_angles(noisy_state.angles), # [-] - Matrice calculée
+            'rotation_matrix': self._compute_rotation_matrix_from_angles(angles_with_offset), # [-] - Matrice calculée avec offset
             'measurement_time': current_measurement_time,     # [s] - Temps de la mesure
             'noise_levels': {                                # [-] - Niveaux de bruit appliqués
                 'position_std': self.params.position_noise_std,
                 'velocity_std': self.params.velocity_noise_std,
                 'angle_std': self.params.angle_noise_std,
                 'angular_rate_std': self.params.angular_rate_noise_std
-            }
+            },
+            'angle_offset': self.params.angle_offset.copy()   # [rad] - Offset appliqué aux angles
         }
     
     def set_state(self, 
@@ -420,6 +427,26 @@ class DroneModel:
             self.params.inertia_pitch,
             self.params.inertia_yaw
         ], dtype=np.float64)
+    
+    def set_angle_offset(self, roll_offset: float = 0.0, pitch_offset: float = 0.0, yaw_offset: float = 0.0) -> None:
+        """
+        Définit l'offset des capteurs d'angles (simulation d'incertitude de position initiale)
+        
+        Args:
+            roll_offset: Offset du roll en [rad]
+            pitch_offset: Offset du pitch en [rad]
+            yaw_offset: Offset du yaw en [rad]
+        """
+        self.params.angle_offset = np.array([roll_offset, pitch_offset, yaw_offset], dtype=np.float64)
+    
+    def get_angle_offset(self) -> NDArray[np.float64]:
+        """
+        Retourne l'offset actuel des capteurs d'angles
+        
+        Returns:
+            NDArray[np.float64]: Offset [roll, pitch, yaw] en [rad]
+        """
+        return self.params.angle_offset.copy()
     
     @property
     def position(self) -> NDArray[np.float64]:

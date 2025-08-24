@@ -8,6 +8,8 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
+import matplotlib
+matplotlib.use('Agg')  # Use non-interactive backend to avoid tkinter issues
 import matplotlib.pyplot as plt
 from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController
 from src.core.drone_model import DroneModel
@@ -143,11 +145,11 @@ def test_hover_control():
         positions.append(state.translation.to_array().copy())
         
         # Calculer les commandes
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
-        thrusts.append(thrust)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
+        thrusts.append(cmd.thrust)
         
         # Appliquer les commandes
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Calculer l'erreur
         error = np.linalg.norm(state.translation.to_array() - target)
@@ -221,20 +223,22 @@ def test_controller_limits():
     distant_target = np.array([100, 100, 100])
     
     state = drone.get_state()
-    thrust, torques = controller.compute_control(state, distant_target, dt=drone.dt)
+    cmd = controller.compute_control(state, distant_target, dt=drone.dt)
     
     # Vérifier que la poussée est limitée
     max_thrust = 2.0 * controller.mass * controller.g
     min_thrust = 0.1 * controller.mass * controller.g
     
-    assert min_thrust <= thrust <= max_thrust, f"Poussée hors limites: {thrust:.2f} N"
+    assert min_thrust <= cmd.thrust <= max_thrust, f"Poussée hors limites: {cmd.thrust:.2f} N"
     
-    # Vérifier que les couples sont limités
-    max_torque = 3.0  # Limite définie dans le contrôleur
-    assert np.all(np.abs(torques) <= max_torque), f"Couples hors limites: {torques}"
+    # Vérifier que les rates sont limités
+    max_rate_rp = 6.0  # Limite définie dans le contrôleur
+    max_rate_yaw = 4.5
+    assert np.all(np.abs(cmd.rates.to_array()[:2]) <= max_rate_rp), f"Rates roll/pitch hors limites: {cmd.rates.to_array()[:2]}"
+    assert abs(cmd.rates.r) <= max_rate_yaw, f"Rate yaw hors limite: {cmd.rates.r}"
     
-    print(f"   Poussée générée: {thrust:.2f} N (limites: {min_thrust:.2f} - {max_thrust:.2f})")
-    print(f"   Couples générés: {torques}")
+    print(f"   Poussée générée: {cmd.thrust:.2f} N (limites: {min_thrust:.2f} - {max_thrust:.2f})")
+    print(f"   Rates générés: p={cmd.rates.p:.2f}, q={cmd.rates.q:.2f}, r={cmd.rates.r:.2f} rad/s")
     
     print("✅ Test des limitations réussi")
 
@@ -262,8 +266,8 @@ def test_controller_response_characteristics():
             state = drone.get_state()
             
             # Commande
-            thrust, torques = controller.compute_control(state, target, dt=drone.dt)
-            drone.step(thrust, torques)
+            cmd = controller.compute_control(state, target, dt=drone.dt)  # returns AcroCommand
+            drone.step(cmd.thrust, cmd.rates)  # rates = [p,q,r] or AngularRates3D
             
             # Enregistrement
             times.append(time)
@@ -328,8 +332,8 @@ def test_controller_robustness():
             perturbations.append(np.zeros(3))
         
         # Commande
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
-        drone.step(thrust, torques)
+        cmd = controller.compute_control(state, target, dt=drone.dt)  # returns AcroCommand
+        drone.step(cmd.thrust, cmd.rates)  # rates = [p,q,r] or AngularRates3D
         
         # Enregistrement
         times.append(time)
@@ -409,8 +413,8 @@ def test_controller_waypoint_mission():
         state = drone.get_state()
         
         # Commande
-        thrust, torques = controller.compute_control(state, current_waypoint, dt=drone.dt)
-        drone.step(thrust, torques)
+        cmd = controller.compute_control(state, current_waypoint, dt=drone.dt)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrement
         times.append(time)
@@ -691,8 +695,8 @@ def test_controller_detailed_analysis():
         state = drone_hover.get_state()
         
         # Commande
-        thrust, torques = controller_hover.compute_control(state, target_hover, dt=drone_hover.dt)
-        drone_hover.step(thrust, torques)
+        cmd = controller_hover.compute_control(state, target_hover, dt=drone_hover.dt)
+        drone_hover.step(cmd.thrust, cmd.rates)
         
         # Enregistrement détaillé
         times_hover.append(time)
@@ -725,8 +729,8 @@ def test_controller_detailed_analysis():
         state = drone_traj.get_state()
         
         # Commande
-        thrust, torques = controller_traj.compute_control(state, target, dt=drone_traj.dt)
-        drone_traj.step(thrust, torques)
+        cmd = controller_traj.compute_control(state, target, dt=drone_traj.dt)
+        drone_traj.step(cmd.thrust, cmd.rates)
         
         # Enregistrement
         times_traj.append(time)
@@ -855,8 +859,7 @@ def test_controller_detailed_analysis():
     plt.savefig('tests/controller_detailed_analysis.png', dpi=150, bbox_inches='tight')
     print("   📊 Graphiques détaillés sauvegardés: tests/controller_detailed_analysis.png")
     
-    # Affichage et fermeture automatique
-    plt.pause(2.0)
+    # Fermeture (pas d'affichage interactif avec backend Agg)
     plt.close(fig)
     
     # Vérifications plus strictes
@@ -930,15 +933,15 @@ def test_controller_real_time_errors():
         
         # Vol stationnaire
         state_hover = drone_hover.get_state()
-        thrust_hover, torques_hover = controller_hover.compute_control(state_hover, target_hover, dt=drone_hover.dt)
-        drone_hover.step(thrust_hover, torques_hover)
+        cmd_hover = controller_hover.compute_control(state_hover, target_hover, dt=drone_hover.dt)
+        drone_hover.step(cmd_hover.thrust, cmd_hover.rates)
         error_hover = np.linalg.norm(drone_hover.translation - target_hover)
         
         # Suivi de trajectoire
         target_traj = simple_trajectory(time)
         state_traj = drone_traj.get_state()
-        thrust_traj, torques_traj = controller_traj.compute_control(state_traj, target_traj, dt=drone_traj.dt)
-        drone_traj.step(thrust_traj, torques_traj)
+        cmd_traj = controller_traj.compute_control(state_traj, target_traj, dt=drone_traj.dt)
+        drone_traj.step(cmd_traj.thrust, cmd_traj.rates)
         error_traj = np.linalg.norm(drone_traj.translation - target_traj)
         
         # Enregistrement
@@ -947,6 +950,8 @@ def test_controller_real_time_errors():
         errors_traj.append(error_traj)
     
     # Graphique simple des erreurs
+    import matplotlib
+    matplotlib.use('Agg')  # Use non-interactive backend to avoid tkinter issues
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
     
     # Erreur vol stationnaire
@@ -977,8 +982,7 @@ def test_controller_real_time_errors():
     plt.savefig('tests/controller_real_time_errors.png', dpi=150, bbox_inches='tight')
     print("   📊 Graphique des erreurs en temps réel sauvegardé: tests/controller_real_time_errors.png")
     
-    # Affichage et fermeture
-    plt.pause(2.0)
+    # Fermeture (pas d'affichage interactif avec backend Agg)
     plt.close(fig)
     
     # Analyse simple
@@ -1042,10 +1046,10 @@ def test_forward_movement_control():
         state = drone.get_state()
         
         # Calculer les commandes
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
         
         # Appliquer les commandes
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrement
         times.append(time)
@@ -1157,8 +1161,7 @@ def run_all_tests():
         # Générer les graphiques de performance
         try:
             fig = visualize_controller_performance()
-            plt.pause(1.0)  # Afficher pendant 1 seconde
-            plt.close(fig)
+            plt.close(fig)  # Fermer directement avec backend Agg
         except Exception as e:
             print(f"⚠️ Erreur lors de la génération des graphiques: {e}")
     else:

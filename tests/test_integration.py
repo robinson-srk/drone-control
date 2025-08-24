@@ -105,13 +105,13 @@ def test_complete_mission():
         
         # État et commandes
         state = drone.get_state()
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
         
         # Simulation
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrement
-        recorder.record_step(sim_time, state, target, thrust, torques)
+        recorder.record_step(sim_time, state, target, cmd.thrust, cmd.rates.to_array())
     
     # Analyse des résultats
     data = recorder.get_arrays()
@@ -162,23 +162,23 @@ def test_disturbance_rejection():
         
         # État et commandes
         state = drone.get_state()
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
         
         # Ajouter des perturbations périodiques
         if 45.0 < sim_time < 47.0:  # Perturbations entre 45 et 47 secondes (après stabilisation complète)
             # Vent latéral
             wind_force = 2.0 * np.array([np.sin(5 * sim_time), np.cos(3 * sim_time), 0])
-            thrust_perturbed = thrust
+            thrust_perturbed = cmd.thrust
             
             # Simuler le vent en ajoutant une force externe
             # (approximation: on modifie directement la vitesse)
             drone.velocity += wind_force * drone.dt / drone.mass
         
         # Simulation normale
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrement
-        recorder.record_step(sim_time, state, target, thrust, torques)
+        recorder.record_step(sim_time, state, target, cmd.thrust, cmd.rates.to_array())
     
     # Analyse de la récupération
     data = recorder.get_arrays()
@@ -251,10 +251,10 @@ def test_system_stability():
             sim_time = step * drone.dt
             
             state = drone.get_state()
-            thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+            cmd = controller.compute_control(state, target, dt=drone.dt)
             
-            drone.step(thrust, torques)
-            recorder.record_step(sim_time, state, target, thrust, torques)
+            drone.step(cmd.thrust, cmd.rates)
+            recorder.record_step(sim_time, state, target, cmd.thrust, cmd.rates.to_array())
         
         # Vérifier la convergence
         data = recorder.get_arrays()

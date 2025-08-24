@@ -1,6 +1,23 @@
 #!/usr/bin/env python3
 import math
 import numpy as np
+from dataclasses import dataclass, field
+from numpy.typing import NDArray
+
+@dataclass
+class AngularRates3D:
+    """Vitesses angulaires corps [rad/s] : p(roll), q(pitch), r(yaw)."""
+    p: float = 0.0
+    q: float = 0.0
+    r: float = 0.0
+    def to_array(self) -> NDArray[np.float64]:
+        return np.array([self.p, self.q, self.r], dtype=np.float64)
+
+@dataclass
+class AcroCommand:
+    """Commande ACRO/FPV : poussée collective + vitesses angulaires."""
+    thrust: float = 0.0                      # [N]
+    rates: AngularRates3D = field(default_factory=AngularRates3D)  # [rad/s]
 
 class PIDController:
     """Contrôleur PID classique avec limitation"""
@@ -68,11 +85,18 @@ class DroneController:
         self.vel_y_controller = PIDController(kp=1.2,  ki=0.08, kd=0.2, output_limit=self.max_lat_acc * 0.95)
         self.vel_z_controller = PIDController(kp=1.4,  ki=0.08, kd=0.3, output_limit=4.0)  # vertical acc (m/s^2)
 
-        # --- Attitude loops (PD) -> torques ---
-        # Tuned attitude control for better tracking precision
-        self.roll_controller  = PIDController(kp=2.0, ki=0.0, kd=0.8, output_limit=2.0)
-        self.pitch_controller = PIDController(kp=2.0, ki=0.0, kd=0.8, output_limit=2.0)
-        self.yaw_controller   = PIDController(kp=1.5, ki=0.0, kd=0.5, output_limit=1.2)
+        # --- Limites de vitesses angulaires (ACRO) ---
+        self.max_rate_rp  = 6.0   # roll/pitch [rad/s]
+        self.max_rate_yaw = 4.5   # yaw [rad/s]
+
+        # Attitude -> rates (P only, saturé à la limite de rate)
+        self.roll_controller  = PIDController(kp=7.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
+        self.pitch_controller = PIDController(kp=7.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
+        self.yaw_controller   = PIDController(kp=4.0, ki=0.0, kd=0.0, output_limit=self.max_rate_yaw)
+
+        # Amortissement par gyro (soustraction)
+        self.k_rate_rp  = 0.6
+        self.k_rate_yaw = 0.5
 
     def reset(self):
         for c in (self.pos_x_controller, self.pos_y_controller, self.pos_z_controller,
@@ -157,13 +181,19 @@ class DroneController:
         yaw_error   = target_yaw    - angles[2]
         yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
 
-        # --- Torques (PD) with light rate damping from gyro ---
-        k_rate = 0.08  # Reduced from 0.10
-        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
-        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
-        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
+        # --- Angles -> vitesses angulaires (rates) ---
+        # Contrôleurs P (bornés) + amortissement gyro
+        p_cmd = self.roll_controller.update( roll_error,  dt) - self.k_rate_rp  * gyro_meas[0]
+        q_cmd = self.pitch_controller.update(pitch_error, dt) - self.k_rate_rp  * gyro_meas[1]
+        r_cmd = self.yaw_controller.update(  yaw_error,   dt) - self.k_rate_yaw * gyro_meas[2]
 
-        return thrust, np.array([tx, ty, tz], dtype=float)
+        # Clamp final
+        p_cmd = float(np.clip(p_cmd, -self.max_rate_rp,  self.max_rate_rp))
+        q_cmd = float(np.clip(q_cmd, -self.max_rate_rp,  self.max_rate_rp))
+        r_cmd = float(np.clip(r_cmd, -self.max_rate_yaw, self.max_rate_yaw))
+
+        # ⬇️ Nouveau retour ACRO (plus de couples)
+        return AcroCommand(thrust=float(thrust), rates=AngularRates3D(p=p_cmd, q=q_cmd, r=r_cmd))
 
     def get_controller_info(self):
         return {
@@ -250,13 +280,19 @@ class DroneControllerRobust(DroneController):
         yaw_error   = target_yaw    - compensated_angles[2]
         yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
 
-        # Torques + stronger rate damping
-        k_rate = 0.1  # Reduced from 0.12
-        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
-        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
-        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
+        # --- Angles -> vitesses angulaires (rates) ---
+        # Contrôleurs P (bornés) + amortissement gyro
+        p_cmd = self.roll_controller.update( roll_error,  dt) - self.k_rate_rp  * gyro_meas[0]
+        q_cmd = self.pitch_controller.update(pitch_error, dt) - self.k_rate_rp  * gyro_meas[1]
+        r_cmd = self.yaw_controller.update(  yaw_error,   dt) - self.k_rate_yaw * gyro_meas[2]
 
-        return thrust, np.array([tx, ty, tz], dtype=float)
+        # Clamp final
+        p_cmd = float(np.clip(p_cmd, -self.max_rate_rp,  self.max_rate_rp))
+        q_cmd = float(np.clip(q_cmd, -self.max_rate_rp,  self.max_rate_rp))
+        r_cmd = float(np.clip(r_cmd, -self.max_rate_yaw, self.max_rate_yaw))
+
+        # ⬇️ Nouveau retour ACRO (plus de couples)
+        return AcroCommand(thrust=float(thrust), rates=AngularRates3D(p=p_cmd, q=q_cmd, r=r_cmd))
 
     def get_controller_info(self):
         info = super().get_controller_info()

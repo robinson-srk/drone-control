@@ -320,10 +320,10 @@ def simulate_movement(drone, controller, target, duration=10.0):
         state = drone.get_state()
         
         # Calculer le contrôle
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
         
         # Appliquer le contrôle
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrer les données
         times.append(time)

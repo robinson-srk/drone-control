@@ -8,6 +8,7 @@ import math
 from dataclasses import dataclass, field
 from numpy.typing import NDArray
 import time
+from typing import List, Dict, Any, Optional
 
 
 # -------- Elementary types (each with x,y,z like the T265) --------
@@ -98,6 +99,15 @@ class QuaternionXYZW:
 
         return roll, pitch, yaw
 
+@dataclass
+class AngularRates3D:
+    """Vitesses angulaires corps [rad/s] : p(roll), q(pitch), r(yaw)."""
+    p: float = 0.0
+    q: float = 0.0
+    r: float = 0.0
+    def to_array(self) -> np.ndarray:
+        return np.array([self.p, self.q, self.r], dtype=np.float64)
+
 # -------- T265 state (exact field names from rs.pose_data) --------
 
 @dataclass
@@ -180,6 +190,11 @@ class DroneModel:
             'angular': 0.0,
             'angular_velocity': 0.0
         }
+        
+        # Limites et dynamique des rates
+        self.max_rate_rp  = 6.0     # [rad/s]
+        self.max_rate_yaw = 4.5     # [rad/s]
+        self.rate_tau     = 0.035   # réponse 1er ordre : ω_dot = (ω_cmd - ω)/tau
     
     def reset(self):
         """Remet à zéro l'état du drone"""
@@ -254,13 +269,13 @@ class DroneModel:
         
         return np.array([roll, pitch, yaw])
     
-    def step(self, thrust, torques):
+    def step(self, thrust, rates):
         """
         Fait évoluer le drone d'un pas de temps
-        
+
         Args:
             thrust: Poussée en N
-            torques: Couples [τx, τy, τz] en N⋅m
+            rates:  np.array([p, q, r]) ou AngularRates3D — vitesses angulaires corps [rad/s]
         """
         # Stocker l'état actuel dans l'historique
         current_state = {
@@ -298,10 +313,19 @@ class DroneModel:
         self.velocity += self.acceleration * self.dt
         self.translation += self.velocity * self.dt
         
-        # Calculer l'accélération angulaire
-        self.angular_acceleration = torques / self.inertia
-        
-        # Mettre à jour la vitesse angulaire
+        # ----- NOUVEAU : dynamique des rates (plus de couples) -----
+        if hasattr(rates, "to_array"):
+            rates_cmd = rates.to_array()
+        else:
+            rates_cmd = np.asarray(rates, dtype=float)
+
+        # Clamp des rates commandés
+        rates_cmd[0] = np.clip(rates_cmd[0], -self.max_rate_rp,  self.max_rate_rp)
+        rates_cmd[1] = np.clip(rates_cmd[1], -self.max_rate_rp,  self.max_rate_rp)
+        rates_cmd[2] = np.clip(rates_cmd[2], -self.max_rate_yaw, self.max_rate_yaw)
+
+        # Modèle 1er ordre : ω_dot = (ω_cmd - ω)/tau
+        self.angular_acceleration = (rates_cmd - self.angular_velocity) / max(self.rate_tau, 1e-6)
         self.angular_velocity += self.angular_acceleration * self.dt
         
         # Mettre à jour l'orientation (quaternion)

@@ -35,11 +35,11 @@ def test_hover_control():
         positions.append(state.translation.to_array().copy())
         
         # Calculer les commandes
-        thrust, torques = controller.compute_control(state, target, dt=drone.dt)
-        thrusts.append(thrust)
+        cmd = controller.compute_control(state, target, dt=drone.dt)
+        thrusts.append(cmd.thrust)
         
         # Appliquer les commandes
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Calculer l'erreur
         error = np.linalg.norm(state.translation.to_array() - target)
@@ -106,11 +106,11 @@ def test_hover_control_with_noise():
         positions.append(real_state.translation.to_array().copy())
         
         # Calculer les commandes basées sur l'état perçu
-        thrust, torques = controller.compute_control(perceived_state, target, dt=drone.dt)
-        thrusts.append(thrust)
+        cmd = controller.compute_control(perceived_state, target, dt=drone.dt)
+        thrusts.append(cmd.thrust)
         
         # Appliquer les commandes
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Calculer l'erreur (par rapport à l'état réel)
         error = np.linalg.norm(real_state.translation.to_array() - target)

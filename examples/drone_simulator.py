@@ -78,12 +78,12 @@ class DroneSimulator:
         state = self.drone.get_state()
         
         # Calculer les commandes
-        thrust, torques = self.controller.compute_control(
+        cmd = self.controller.compute_control(
             state, target_position, target_yaw, self.dt
         )
         
         # Appliquer les commandes
-        self.drone.step(thrust, torques)
+        self.drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrer l'historique
         self.times.append(len(self.times) * self.dt)
@@ -91,8 +91,8 @@ class DroneSimulator:
         self.targets.append(np.array(target_position))
         self.velocities.append(state['velocity'].copy())
         self.angles.append(state['angles'].copy())
-        self.thrusts.append(thrust)
-        self.torques.append(torques.copy())
+        self.thrusts.append(cmd.thrust)
+        self.torques.append(cmd.rates.to_array())
         
         # Calculer l'erreur
         error = np.linalg.norm(state['position'] - target_position)

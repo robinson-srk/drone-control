@@ -65,7 +65,7 @@ def test_waypoint_stability():
         
         # État et contrôle
         state = drone.get_state()
-        thrust, torques = controller.compute_control(
+        cmd = controller.compute_control(
             state, current_waypoint, target_yaw=0.0, dt=drone.dt
         )
         
@@ -80,12 +80,12 @@ def test_waypoint_stability():
             print(f"      Position: {position}")
             print(f"      Vitesse: {velocity}")
             print(f"      Angles: {angles_current}")
-            print(f"      Poussée: {thrust}")
-            print(f"      Couples: {torques}")
+            print(f"      Poussée: {cmd.thrust}")
+            print(f"      Rates: p={cmd.rates.p:.2f}, q={cmd.rates.q:.2f}, r={cmd.rates.r:.2f}")
             break
         
         # Appliquer les commandes
-        drone.step(thrust, torques)
+        drone.step(cmd.thrust, cmd.rates)
         
         # Enregistrer
         times.append(sim_time)
@@ -94,8 +94,8 @@ def test_waypoint_stability():
         angles.append(np.array(angles_current))
         targets.append(np.array(current_waypoint))
         errors.append(np.linalg.norm(position - current_waypoint))
-        thrusts.append(thrust)
-        torques_list.append(torques.copy())
+        thrusts.append(cmd.thrust)
+        torques_list.append(cmd.rates.to_array())
         
         # Afficher les problèmes potentiels
         if step % 100 == 0:  # Toutes les secondes
@@ -155,8 +155,8 @@ def test_waypoint_stability():
     if max_thrust > 25 or min_thrust < 0:
         print("      ⚠️ Poussée hors limites - possible instabilité")
     
-    max_torques = np.max(np.abs(torques_list), axis=0)
-    print(f"   - Couples maximaux: Roll={max_torques[0]:.2f}N⋅m, Pitch={max_torques[1]:.2f}N⋅m, Yaw={max_torques[2]:.2f}N⋅m")
+    max_rates = np.max(np.abs(torques_list), axis=0)
+    print(f"   - Rates maximaux: Roll={max_rates[0]:.2f}rad/s, Pitch={max_rates[1]:.2f}rad/s, Yaw={max_rates[2]:.2f}rad/s")
     
     # 4. Analyse temporelle
     if len(errors) > 100:

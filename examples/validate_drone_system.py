@@ -142,8 +142,8 @@ def run_quick_smoke_test():
         target = [0, 0, 1]
         for _ in range(10):
             state = drone.get_state()
-            thrust, torques = controller.compute_control(state, target, dt=0.01)
-            drone.step(thrust, torques)
+            cmd = controller.compute_control(state, target, dt=0.01)
+            drone.step(cmd.thrust, cmd.rates)
         
         print("✅ Test de fonctionnement rapide réussi")
         return True

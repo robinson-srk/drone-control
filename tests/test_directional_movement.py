@@ -11,7 +11,7 @@ import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.core.drone_model import DroneModel
-from src.core.controllers import DroneController
+from src.core.controllers_robust_offsets import DroneControllerRobust
 
 def test_forward_movement():
     """Test mouvement vers l'avant (X+)"""
@@ -19,7 +19,7 @@ def test_forward_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([1.0, 0, 1.0])
     
@@ -54,7 +54,7 @@ def test_backward_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([-1.0, 0, 1.0])
     
@@ -89,7 +89,7 @@ def test_left_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([0, -1.0, 1.0])
     
@@ -124,7 +124,7 @@ def test_right_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([0, 1.0, 1.0])
     
@@ -159,7 +159,7 @@ def test_upward_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([0, 0, 2.0])
     
@@ -194,7 +194,7 @@ def test_downward_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 2.0])
     target = np.array([0, 0, 1.0])
     
@@ -229,7 +229,7 @@ def test_diagonal_movement():
     print("-" * 40)
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     drone.set_state(position=[0, 0, 1.0])
     target = np.array([1.0, 1.0, 1.0])
     
@@ -274,7 +274,7 @@ def test_precision_accuracy():
     results = []
     for start_pos, target, description in movements:
         drone = DroneModel(mass=1.0, dt=0.01)
-        controller = DroneController(mass=1.0)
+        controller = DroneControllerRobust(mass=1.0)
         drone.set_state(position=start_pos)
         
         # Simulation courte
@@ -327,8 +327,8 @@ def simulate_movement(drone, controller, target, duration=10.0):
         
         # Enregistrer les données
         times.append(time)
-        positions.append(state.position.to_array().copy())
-        errors.append(np.linalg.norm(state.position.to_array() - target))
+        positions.append(state.translation.to_array().copy())
+        errors.append(np.linalg.norm(state.translation.to_array() - target))
     
     return np.array(times), np.array(positions), np.array(errors)
 

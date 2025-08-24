@@ -36,16 +36,16 @@ class SimulationRecorder:
     def record_step(self, time, drone_state, target, thrust, torques):
         """Enregistre une étape de simulation"""
         self.times.append(time)
-        self.positions.append(drone_state.position.to_array().copy())
+        self.positions.append(drone_state.translation.to_array().copy())
         self.velocities.append(drone_state.velocity.to_array().copy())
-        self.angles.append(drone_state.angles.to_array().copy())
-        self.angular_rates.append(drone_state.angular_rates.to_array().copy())
+        self.angles.append(drone_state.rotation.to_euler_rpy())
+        self.angular_rates.append(drone_state.angular_velocity.to_array().copy())
         self.targets.append(target.copy())
         self.thrusts.append(thrust)
         self.torques.append(torques.copy())
         
         # Calculer l'erreur de position
-        error = np.linalg.norm(drone_state.position.to_array() - target)
+        error = np.linalg.norm(drone_state.translation.to_array() - target)
         self.errors.append(error)
     
     def get_arrays(self):

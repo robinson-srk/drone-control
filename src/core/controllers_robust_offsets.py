@@ -1,46 +1,261 @@
 #!/usr/bin/env python3
-"""
-PID + Drone controllers adapted to DroneStateT265 (translation + quaternion).
-Only works with DroneStateT265 dataclass that has:
-- .translation: Translation3D
-- .velocity: LinearVelocity3D  
-- .rotation: QuaternionXYZW
-- .euler_rpy(): method returning (roll, pitch, yaw)
-
-Angles are always handled internally as roll, pitch, yaw (radians).
-"""
-
 import math
 import numpy as np
-from src.core.controllers import DroneController
+
+class PIDController:
+    """Contrôleur PID classique avec limitation"""
+    def __init__(self, kp=1.0, ki=0.0, kd=0.0, output_limit=None):
+        self.kp, self.ki, self.kd = kp, ki, kd
+        if output_limit is None:
+            self.output_min, self.output_max = -float('inf'), float('inf')
+        elif isinstance(output_limit, (int, float)):
+            self.output_min, self.output_max = -abs(output_limit), abs(output_limit)
+        else:
+            self.output_min, self.output_max = output_limit
+        self.reset()
+
+    def reset(self):
+        self.integral = 0.0
+        self.previous_error = 0.0
+        self.first_call = True
+
+    def update(self, error, dt: float) -> float:
+        if dt <= 0:
+            return 0.0
+        # P
+        P = self.kp * error
+        # I (anti-windup simple)
+        self.integral += error * dt
+        I = self.ki * self.integral
+        # D
+        if self.first_call:
+            D = 0.0
+            self.first_call = False
+        else:
+            derivative = (error - self.previous_error) / dt
+            D = self.kd * derivative
+        output = P + I + D
+        # Clamp + anti-windup
+        output_limited = float(np.clip(output, self.output_min, self.output_max))
+        if output != output_limited and self.ki != 0:
+            self.integral -= error * dt
+        self.previous_error = error
+        return output_limited
 
 
+class DroneController:
+    """Cascade pos→vel→acc + mapping (thrust, tilt), compatible T265 state."""
+
+    def __init__(self, mass=1.0):
+        self.mass = mass
+        self.g = 9.81
+
+        # --- Design limits ---
+        self.max_tilt_rad = 0.25            # ~15° (more conservative)
+        self.max_lat_acc  = self.g * math.tan(self.max_tilt_rad)  # consistent with tilt limit
+        self.max_vel_xy   = 2.0              # m/s: more conservative velocity limit
+        self.max_vel_z    = 1.5              # m/s: more conservative
+
+        # --- Position loops (PI) -> desired velocity ---
+        # More conservative gains for stability
+        self.pos_x_controller = PIDController(kp=0.4,  ki=0.02, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_y_controller = PIDController(kp=0.4,  ki=0.02, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_z_controller = PIDController(kp=0.6,  ki=0.04, kd=0.0, output_limit=self.max_vel_z)
+
+        # --- Velocity loops (PD/PI) -> desired acceleration ---
+        # More conservative gains and limits
+        self.vel_x_controller = PIDController(kp=0.8,  ki=0.05, kd=0.15, output_limit=self.max_lat_acc * 0.8)
+        self.vel_y_controller = PIDController(kp=0.8,  ki=0.05, kd=0.15, output_limit=self.max_lat_acc * 0.8)
+        self.vel_z_controller = PIDController(kp=1.0,  ki=0.05, kd=0.25, output_limit=3.0)  # vertical acc (m/s^2)
+
+        # --- Attitude loops (PD) -> torques ---
+        # More conservative attitude control
+        self.roll_controller  = PIDController(kp=1.5, ki=0.0, kd=0.6, output_limit=1.5)
+        self.pitch_controller = PIDController(kp=1.5, ki=0.0, kd=0.6, output_limit=1.5)
+        self.yaw_controller   = PIDController(kp=1.2, ki=0.0, kd=0.4, output_limit=1.0)
+
+    def reset(self):
+        for c in (self.pos_x_controller, self.pos_y_controller, self.pos_z_controller,
+                  self.vel_x_controller, self.vel_y_controller, self.vel_z_controller,
+                  self.roll_controller, self.pitch_controller, self.yaw_controller):
+            c.reset()
+
+    # ---------- helpers to read new T265-like state ----------
+    @staticmethod
+    def _to_np3(vec) -> np.ndarray:
+        if vec is None: return np.zeros(3, dtype=float)
+        if hasattr(vec, 'to_array'): return np.asarray(vec.to_array(), dtype=float)
+        return np.asarray(vec, dtype=float)
+
+    @staticmethod
+    def _quat_to_euler_rpy(x, y, z, w):
+        sinr_cosp = 2.0 * (w * x + y * z)
+        cosr_cosp = 1.0 - 2.0 * (x * x + y * y)
+        roll = math.atan2(sinr_cosp, cosr_cosp)
+        sinp = 2.0 * (w * y - z * x)
+        pitch = math.copysign(math.pi / 2.0, sinp) if abs(sinp) >= 1.0 else math.asin(sinp)
+        siny_cosp = 2.0 * (w * z + x * y)
+        cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+        yaw = math.atan2(siny_cosp, cosy_cosp)
+        return np.array([roll, pitch, yaw], dtype=float)
+
+    def _extract_state(self, current_state):
+        """
+        Returns: pos, vel, rpy, acc_meas, gyro_meas
+        Accepts DroneStateT265 (translation, velocity, rotation, euler_rpy()).
+        Works if acceleration/angular_velocity are missing (zeros returned).
+        """
+        if not hasattr(current_state, 'translation') or not hasattr(current_state, 'rotation'):
+            raise ValueError("current_state must be DroneStateT265-like with .translation/.rotation")
+
+        pos = self._to_np3(current_state.translation)
+        vel = self._to_np3(getattr(current_state, 'velocity', None))
+
+        if hasattr(current_state, 'euler_rpy'):
+            r, p, y = current_state.euler_rpy()
+            rpy = np.array([r, p, y], dtype=float)
+        else:
+            rot = current_state.rotation
+            q = rot.to_array() if hasattr(rot, 'to_array') else np.asarray(rot, dtype=float)
+            rpy = self._quat_to_euler_rpy(q[0], q[1], q[2], q[3])
+
+        acc_meas  = self._to_np3(getattr(current_state, 'acceleration', None))
+        gyro_meas = self._to_np3(getattr(current_state, 'angular_velocity', None))
+        return pos, vel, rpy, acc_meas, gyro_meas
+
+    # ---------- main control ----------
+    def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
+        pos, vel, angles, acc_meas, gyro_meas = self._extract_state(current_state)
+
+        # --- Position -> desired velocity (PI) ---
+        pos_error = np.asarray(target_position, dtype=float) - pos
+        vxd = self.pos_x_controller.update(pos_error[0], dt)
+        vyd = self.pos_y_controller.update(pos_error[1], dt)
+        vzd = self.pos_z_controller.update(pos_error[2], dt)
+
+        # --- Velocity -> desired acceleration (PID) ---
+        vel_error = np.array([vxd, vyd, vzd]) - vel
+        axd = self.vel_x_controller.update(vel_error[0], dt)
+        ayd = self.vel_y_controller.update(vel_error[1], dt)
+        azd = self.vel_z_controller.update(vel_error[2], dt)
+
+        # Optional: small feed-forward from measured vertical acceleration
+        azd += 0.1 * acc_meas[2]  # Reduced from 0.15
+
+        # --- Map desired acceleration to thrust & tilt (small-angle) ---
+        # Lateral acc already saturated at controller output; map to angles
+        # Fixed signs to eliminate positive feedback: positive error → negative tilt
+        roll_desired  = float(np.clip(-ayd / self.g,  -self.max_tilt_rad, self.max_tilt_rad))  # Y error → negative roll
+        pitch_desired = float(np.clip(axd / self.g, -self.max_tilt_rad, self.max_tilt_rad))    # X error → positive pitch
+
+        thrust = self.mass * (self.g + azd)
+        thrust = float(np.clip(thrust, 0.15 * self.mass * self.g, 2.0 * self.mass * self.g))
+
+        # --- Attitude error (wrap yaw) ---
+        roll_error  = roll_desired  - angles[0]
+        pitch_error = pitch_desired - angles[1]
+        yaw_error   = target_yaw    - angles[2]
+        yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
+
+        # --- Torques (PD) with light rate damping from gyro ---
+        k_rate = 0.08  # Reduced from 0.10
+        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
+        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
+        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
+
+        return thrust, np.array([tx, ty, tz], dtype=float)
+
+    def get_controller_info(self):
+        return {
+            'position_controllers': {
+                'x': {'integral': self.pos_x_controller.integral},
+                'y': {'integral': self.pos_y_controller.integral},
+                'z': {'integral': self.pos_z_controller.integral}
+            },
+            'velocity_controllers': {
+                'x': {'integral': self.vel_x_controller.integral},
+                'y': {'integral': self.vel_y_controller.integral},
+                'z': {'integral': self.vel_z_controller.integral}
+            }
+        }
+
+
+# -------- Simplified direct controller for better stability --------
+class DroneControllerSimple(DroneController):
+    """Simplified controller that bypasses velocity loop for better stability"""
+    
+    def __init__(self, mass=1.0):
+        super().__init__(mass)
+        
+        # Override with direct position-to-attitude control
+        # Position loops directly to desired angles (no velocity cascade)
+        self.pos_x_controller = PIDController(kp=0.3,  ki=0.01, kd=0.05, output_limit=0.2)  # Direct to roll
+        self.pos_y_controller = PIDController(kp=0.3,  ki=0.01, kd=0.05, output_limit=0.2)  # Direct to pitch
+        self.pos_z_controller = PIDController(kp=0.8,  ki=0.05, kd=0.1, output_limit=2.0)   # Direct to thrust
+        
+        # Disable velocity controllers (not used in this approach)
+        self.vel_x_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
+        self.vel_y_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
+        self.vel_z_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
+        
+        # More conservative attitude control
+        self.roll_controller  = PIDController(kp=1.2, ki=0.0, kd=0.5, output_limit=1.0)
+        self.pitch_controller = PIDController(kp=1.2, ki=0.0, kd=0.5, output_limit=1.0)
+        self.yaw_controller   = PIDController(kp=1.0, ki=0.0, kd=0.4, output_limit=0.8)
+
+    def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
+        pos, vel, angles, acc_meas, gyro_meas = self._extract_state(current_state)
+
+        # --- Direct position to attitude control ---
+        pos_error = np.asarray(target_position, dtype=float) - pos
+        
+        # X position directly controls pitch (forward/backward tilt)
+        pitch_desired = float(np.clip(-self.pos_x_controller.update(pos_error[0], dt), -self.max_tilt_rad, self.max_tilt_rad))
+        
+        # Y position directly controls roll (left/right tilt)
+        roll_desired = float(np.clip(self.pos_y_controller.update(pos_error[1], dt), -self.max_tilt_rad, self.max_tilt_rad))
+        
+        # Z position directly controls thrust
+        thrust_offset = self.pos_z_controller.update(pos_error[2], dt)
+        thrust = self.mass * (self.g + thrust_offset)
+        thrust = float(np.clip(thrust, 0.15 * self.mass * self.g, 2.0 * self.mass * self.g))
+
+        # --- Attitude error (wrap yaw) ---
+        roll_error  = roll_desired  - angles[0]
+        pitch_error = pitch_desired - angles[1]
+        yaw_error   = target_yaw    - angles[2]
+        yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
+
+        # --- Torques (PD) with rate damping ---
+        k_rate = 0.06
+        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
+        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
+        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
+
+        return thrust, np.array([tx, ty, tz], dtype=float)
+
+
+# -------- Robust variant adds angle-offset compensation + reuses cascade --------
 class DroneControllerRobust(DroneController):
-    """Contrôleur robuste avec estimation/compensation d'offset d'angles."""
-
     def __init__(self, mass=1.0, enable_offset_estimation=True):
         super().__init__(mass)
         self.enable_offset_estimation = enable_offset_estimation
-        self.estimated_angle_offset = np.zeros(3)  # [roll, pitch, yaw] (rad)
-        self.offset_filter_alpha = 0.95
+        self.estimated_angle_offset = np.zeros(3)  # roll, pitch, yaw (rad)
+        self.offset_filter_alpha = 0.98  # More conservative (was 0.95)
         self.offset_history = []
         self.max_offset_history = 100
 
-        # Robustify a bit
-        self._setup_robust_controllers()
-
-    def _setup_robust_controllers(self):
-        self.pos_x_controller.kp *= 0.8
-        self.pos_y_controller.kp *= 0.8
-        self.pos_z_controller.kp *= 0.9
-
-        self.roll_controller.kp  *= 1.2
-        self.pitch_controller.kp *= 1.2
-        self.yaw_controller.kp   *= 1.1
+        # More conservative attitude gains for stability
+        self.roll_controller.kp  *= 0.8   # Was 0.9
+        self.pitch_controller.kp *= 0.8   # Was 0.9
+        self.yaw_controller.kp   *= 0.9   # Was 0.95
+        self.roll_controller.kd  *= 1.2   # Was 1.1
+        self.pitch_controller.kd *= 1.2   # Was 1.1
+        self.yaw_controller.kd   *= 1.2   # Was 1.1
 
     def reset(self):
         super().reset()
-        self.estimated_angle_offset = np.zeros(3)
+        self.estimated_angle_offset[:] = 0.0
         self.offset_history.clear()
 
     def estimate_angle_offset(self, perceived_angles: np.ndarray, real_angles: np.ndarray | None, dt: float):
@@ -48,66 +263,55 @@ class DroneControllerRobust(DroneController):
             return
         if real_angles is not None:
             current_offset = perceived_angles - real_angles
+        elif len(self.offset_history) > 10:
+            current_offset = np.mean(np.array(self.offset_history[-10:]), axis=0)
         else:
-            # fallback: use moving average of recent offsets if available
-            if len(self.offset_history) > 10:
-                current_offset = np.mean(np.array(self.offset_history[-10:]), axis=0)
-            else:
-                current_offset = np.zeros(3)
-
-        # low-pass
+            current_offset = np.zeros(3)
         self.estimated_angle_offset = (
             self.offset_filter_alpha * self.estimated_angle_offset +
             (1.0 - self.offset_filter_alpha) * current_offset
         )
-
         self.offset_history.append(self.estimated_angle_offset.copy())
         if len(self.offset_history) > self.max_offset_history:
             self.offset_history.pop(0)
 
     def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
-        pos, vel, perceived_angles = self._extract_state(current_state)
-
-        # Compensate angle offset
+        pos, vel, perceived_angles, acc_meas, gyro_meas = self._extract_state(current_state)
         compensated_angles = perceived_angles - self.estimated_angle_offset
 
-        # Position -> velocity setpoints
+        # Position -> velocity
         pos_error = np.asarray(target_position, dtype=float) - pos
         vxd = self.pos_x_controller.update(pos_error[0], dt)
         vyd = self.pos_y_controller.update(pos_error[1], dt)
         vzd = self.pos_z_controller.update(pos_error[2], dt)
 
-        # Velocity -> acceleration setpoints
+        # Velocity -> acceleration
         vel_error = np.array([vxd, vyd, vzd]) - vel
         axd = self.vel_x_controller.update(vel_error[0], dt)
         ayd = self.vel_y_controller.update(vel_error[1], dt)
         azd = self.vel_z_controller.update(vel_error[2], dt)
+        azd += 0.1 * acc_meas[2]  # Reduced from 0.15
 
-        # Map desired acc -> thrust & tilt (small-angle)
-        thrust = float(np.clip(self.mass * (self.g + azd), 0.1*self.mass*self.g, 2.0*self.mass*self.g))
-        roll_desired  = float(np.clip(ayd / self.g,  -0.25, 0.25))
-        pitch_desired = float(np.clip(-axd / self.g, -0.25, 0.25))
+        # Acc -> thrust & tilt
+        # Fixed signs to eliminate positive feedback: positive error → negative tilt
+        roll_desired  = float(np.clip(-ayd / self.g,  -self.max_tilt_rad, self.max_tilt_rad))  # Y error → negative roll
+        pitch_desired = float(np.clip(axd / self.g, -self.max_tilt_rad, self.max_tilt_rad))    # X error → positive pitch
+        thrust = self.mass * (self.g + azd)
+        thrust = float(np.clip(thrust, 0.15 * self.mass * self.g, 2.0 * self.mass * self.g))
 
-        # Attitude errors (with compensated angles)
+        # Attitude errors with compensation
         roll_error  = roll_desired  - compensated_angles[0]
         pitch_error = pitch_desired - compensated_angles[1]
         yaw_error   = target_yaw    - compensated_angles[2]
         yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
 
-        # Torques using attitude controllers
-        torque_x = self.roll_controller.update(roll_error, dt)
-        torque_y = self.pitch_controller.update(pitch_error, dt)
-        torque_z = self.yaw_controller.update(yaw_error, dt)
+        # Torques + stronger rate damping
+        k_rate = 0.1  # Reduced from 0.12
+        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
+        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
+        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
 
-        return thrust, np.array([torque_x, torque_y, torque_z], dtype=float)
-
-    def _calculate_offset_effect(self, perceived_angles, estimated_offset):
-        compensated_pitch = perceived_angles[1] - estimated_offset[1]
-        compensated_roll  = perceived_angles[0] - estimated_offset[0]
-        pitch_effect_x = compensated_pitch * 0.5
-        roll_effect_y  = compensated_roll  * 0.5
-        z_effect = 0.0
-        return np.array([pitch_effect_x, roll_effect_y, z_effect], dtype=float)
+        return thrust, np.array([tx, ty, tz], dtype=float)
 
     def get_controller_info(self):
         info = super().get_controller_info()
@@ -120,8 +324,6 @@ class DroneControllerRobust(DroneController):
 
     def set_estimated_offset(self, roll_offset=0.0, pitch_offset=0.0, yaw_offset=0.0):
         self.estimated_angle_offset = np.array([roll_offset, pitch_offset, yaw_offset], dtype=float)
-        print(f"Offset estimé défini: roll={np.degrees(roll_offset):.2f}°, "
-              f"pitch={np.degrees(pitch_offset):.2f}°, yaw={np.degrees(yaw_offset):.2f}°")
 
     def get_estimated_offset(self):
         return self.estimated_angle_offset.copy()

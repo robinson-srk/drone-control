@@ -9,8 +9,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
 import matplotlib.pyplot as plt
-from src.core.controllers_robust_offsets import DroneControllerRobust
-from src.core.controllers import PIDController
+from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController
 from src.core.drone_model import DroneModel
 
 

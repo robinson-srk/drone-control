@@ -99,7 +99,7 @@ def check_file_structure():
     
     required_files = [
         'src/core/drone_model.py',
-        'src/core/controllers.py',
+        'src/core/controllers_robust_offsets.py',
         'tests/test_drone_model.py',
         'tests/test_controllers.py',
         'tests/test_integration.py',

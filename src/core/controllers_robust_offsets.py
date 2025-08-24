@@ -180,62 +180,6 @@ class DroneController:
         }
 
 
-# -------- Simplified direct controller for better stability --------
-class DroneControllerSimple(DroneController):
-    """Simplified controller that bypasses velocity loop for better stability"""
-    
-    def __init__(self, mass=1.0):
-        super().__init__(mass)
-        
-        # Override with direct position-to-attitude control
-        # Position loops directly to desired angles (no velocity cascade)
-        # Tuned for better precision while maintaining stability
-        self.pos_x_controller = PIDController(kp=0.6,  ki=0.02, kd=0.08, output_limit=0.25)  # Direct to roll
-        self.pos_y_controller = PIDController(kp=0.6,  ki=0.02, kd=0.08, output_limit=0.25)  # Direct to pitch
-        self.pos_z_controller = PIDController(kp=1.2,  ki=0.08, kd=0.15, output_limit=2.5)   # Direct to thrust
-        
-        # Disable velocity controllers (not used in this approach)
-        self.vel_x_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
-        self.vel_y_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
-        self.vel_z_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
-        
-        # More precise attitude control for better tracking
-        self.roll_controller  = PIDController(kp=1.8, ki=0.0, kd=0.6, output_limit=1.2)
-        self.pitch_controller = PIDController(kp=1.8, ki=0.0, kd=0.6, output_limit=1.2)
-        self.yaw_controller   = PIDController(kp=1.3, ki=0.0, kd=0.5, output_limit=1.0)
-
-    def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
-        pos, vel, angles, acc_meas, gyro_meas = self._extract_state(current_state)
-
-        # --- Direct position to attitude control ---
-        pos_error = np.asarray(target_position, dtype=float) - pos
-        
-        # X position directly controls pitch (forward/backward tilt)
-        pitch_desired = float(np.clip(-self.pos_x_controller.update(pos_error[0], dt), -self.max_tilt_rad, self.max_tilt_rad))
-        
-        # Y position directly controls roll (left/right tilt)
-        roll_desired = float(np.clip(self.pos_y_controller.update(pos_error[1], dt), -self.max_tilt_rad, self.max_tilt_rad))
-        
-        # Z position directly controls thrust
-        thrust_offset = self.pos_z_controller.update(pos_error[2], dt)
-        thrust = self.mass * (self.g + thrust_offset)
-        thrust = float(np.clip(thrust, 0.15 * self.mass * self.g, 2.0 * self.mass * self.g))
-
-        # --- Attitude error (wrap yaw) ---
-        roll_error  = roll_desired  - angles[0]
-        pitch_error = pitch_desired - angles[1]
-        yaw_error   = target_yaw    - angles[2]
-        yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
-
-        # --- Torques (PD) with rate damping ---
-        k_rate = 0.06
-        tx = self.roll_controller.update(roll_error,  dt) - k_rate * gyro_meas[0]
-        ty = self.pitch_controller.update(pitch_error, dt) - k_rate * gyro_meas[1]
-        tz = self.yaw_controller.update(yaw_error,    dt) - k_rate * gyro_meas[2]
-
-        return thrust, np.array([tx, ty, tz], dtype=float)
-
-
 # -------- Robust variant adds angle-offset compensation + reuses cascade --------
 class DroneControllerRobust(DroneController):
     def __init__(self, mass=1.0, enable_offset_estimation=True):

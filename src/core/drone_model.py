@@ -179,6 +179,9 @@ class DroneModel:
         self.state_history = []
         self.max_history_length = int(self.sensor_latency / self.dt) + 1
         
+        # Offsets d'angles des capteurs (roll, pitch, yaw) en radians
+        self.angle_offsets = np.zeros(3)  # [roll_offset, pitch_offset, yaw_offset]
+        
         # Temps de la dernière mesure
         self.last_measurement_time = 0.0
         
@@ -206,6 +209,26 @@ class DroneModel:
         self.angular_acceleration = np.zeros(3)
         self.state_history.clear()
         self.last_measurement_time = 0.0
+    
+    def set_angle_offsets(self, roll_offset=0.0, pitch_offset=0.0, yaw_offset=0.0):
+        """
+        Définit les offsets d'angles des capteurs
+        
+        Args:
+            roll_offset: Offset de roll en radians
+            pitch_offset: Offset de pitch en radians
+            yaw_offset: Offset de yaw en radians
+        """
+        self.angle_offsets = np.array([roll_offset, pitch_offset, yaw_offset], dtype=float)
+    
+    def get_angle_offsets(self):
+        """
+        Retourne les offsets d'angles actuels
+        
+        Returns:
+            np.ndarray: [roll_offset, pitch_offset, yaw_offset] en radians
+        """
+        return self.angle_offsets.copy()
     
     def set_state(self, position=None, velocity=None, angles=None, quaternion=None):
         """
@@ -415,7 +438,29 @@ class DroneModel:
                     rotation=QuaternionXYZW.from_array(closest_state['quaternion'])
                 )
         
-        # Appliquer le bruit des capteurs
+        # Appliquer les offsets d'angles en premier (si présents)
+        working_state = real_state
+        if np.any(self.angle_offsets != 0):
+            # Convertir le quaternion en angles d'Euler
+            euler_angles = real_state.rotation.to_euler_rpy()
+            
+            # Appliquer les offsets
+            offset_euler_angles = euler_angles + self.angle_offsets
+            
+            # Convertir les angles d'Euler avec offsets en quaternion
+            offset_quaternion = self._euler_to_quaternion(offset_euler_angles[0], offset_euler_angles[1], offset_euler_angles[2])
+            
+            # Créer l'état avec offsets d'angles
+            working_state = DroneStateT265(
+                translation=real_state.translation,
+                velocity=real_state.velocity,
+                acceleration=real_state.acceleration,
+                angular_velocity=real_state.angular_velocity,
+                angular_acceleration=real_state.angular_acceleration,
+                rotation=QuaternionXYZW.from_array(offset_quaternion)
+            )
+        
+        # Appliquer le bruit des capteurs (après les offsets)
         if self.enable_sensor_noise:
             # Générer de nouveaux niveaux de bruit
             self.current_noise_levels = {
@@ -427,15 +472,15 @@ class DroneModel:
             }
             
             # Appliquer le bruit
-            noisy_translation = real_state.translation.to_array() + np.random.normal(0, self.position_noise_std, 3)
-            noisy_velocity = real_state.velocity.to_array() + np.random.normal(0, self.velocity_noise_std, 3)
-            noisy_acceleration = real_state.acceleration.to_array() + np.random.normal(0, self.acceleration_noise_std, 3)
-            noisy_angular_velocity = real_state.angular_velocity.to_array() + np.random.normal(0, self.angular_velocity_noise_std, 3)
+            noisy_translation = working_state.translation.to_array() + np.random.normal(0, self.position_noise_std, 3)
+            noisy_velocity = working_state.velocity.to_array() + np.random.normal(0, self.velocity_noise_std, 3)
+            noisy_acceleration = working_state.acceleration.to_array() + np.random.normal(0, self.acceleration_noise_std, 3)
+            noisy_angular_velocity = working_state.angular_velocity.to_array() + np.random.normal(0, self.angular_velocity_noise_std, 3)
             
             # Bruit sur le quaternion (plus subtil pour éviter l'invalidité)
             quat_noise = np.random.normal(0, self.angular_noise_std, 3)
-            noisy_quaternion = real_state.rotation.to_array()[:3] + quat_noise
-            noisy_quaternion = np.append(noisy_quaternion, real_state.rotation.to_array()[3])  # Garder w
+            noisy_quaternion = working_state.rotation.to_array()[:3] + quat_noise
+            noisy_quaternion = np.append(noisy_quaternion, working_state.rotation.to_array()[3])  # Garder w
             noisy_quaternion = noisy_quaternion / np.linalg.norm(noisy_quaternion)  # Normaliser
             
             # Créer l'état bruité
@@ -444,11 +489,14 @@ class DroneModel:
                 velocity=LinearVelocity3D.from_array(noisy_velocity),
                 acceleration=LinearAcceleration3D.from_array(noisy_acceleration),
                 angular_velocity=AngularVelocity3D.from_array(noisy_angular_velocity),
-                angular_acceleration=real_state.angular_acceleration,  # Pas de bruit sur l'accélération angulaire
+                angular_acceleration=working_state.angular_acceleration,  # Pas de bruit sur l'accélération angulaire
                 rotation=QuaternionXYZW.from_array(noisy_quaternion)
             )
             
             return perceived_state
+        
+        # Retourner l'état avec offsets mais sans bruit
+        return working_state
         
         return real_state
     

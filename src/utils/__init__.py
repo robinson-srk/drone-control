@@ -1,5 +1,6 @@
+#!/usr/bin/env python3
 """
-Utilitaires et helpers pour le système de drone
+Utilitaires pour le projet UKR
 """
 
 __all__ = []

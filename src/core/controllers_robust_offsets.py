@@ -51,28 +51,28 @@ class DroneController:
         self.g = 9.81
 
         # --- Design limits ---
-        self.max_tilt_rad = 0.25            # ~15° (more conservative)
+        self.max_tilt_rad = 0.3             # ~17° (increased for better maneuverability)
         self.max_lat_acc  = self.g * math.tan(self.max_tilt_rad)  # consistent with tilt limit
-        self.max_vel_xy   = 2.0              # m/s: more conservative velocity limit
-        self.max_vel_z    = 1.5              # m/s: more conservative
+        self.max_vel_xy   = 2.5              # m/s: increased for better responsiveness
+        self.max_vel_z    = 2.0              # m/s: increased for better vertical control
 
         # --- Position loops (PI) -> desired velocity ---
-        # More conservative gains for stability
-        self.pos_x_controller = PIDController(kp=0.4,  ki=0.02, kd=0.0, output_limit=self.max_vel_xy)
-        self.pos_y_controller = PIDController(kp=0.4,  ki=0.02, kd=0.0, output_limit=self.max_vel_xy)
-        self.pos_z_controller = PIDController(kp=0.6,  ki=0.04, kd=0.0, output_limit=self.max_vel_z)
+        # Tuned gains for better precision while maintaining stability
+        self.pos_x_controller = PIDController(kp=0.8,  ki=0.04, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_y_controller = PIDController(kp=0.8,  ki=0.04, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_z_controller = PIDController(kp=1.0,  ki=0.06, kd=0.0, output_limit=self.max_vel_z)
 
         # --- Velocity loops (PD/PI) -> desired acceleration ---
-        # More conservative gains and limits
-        self.vel_x_controller = PIDController(kp=0.8,  ki=0.05, kd=0.15, output_limit=self.max_lat_acc * 0.8)
-        self.vel_y_controller = PIDController(kp=0.8,  ki=0.05, kd=0.15, output_limit=self.max_lat_acc * 0.8)
-        self.vel_z_controller = PIDController(kp=1.0,  ki=0.05, kd=0.25, output_limit=3.0)  # vertical acc (m/s^2)
+        # Tuned gains for better responsiveness and precision
+        self.vel_x_controller = PIDController(kp=1.2,  ki=0.08, kd=0.2, output_limit=self.max_lat_acc * 0.95)
+        self.vel_y_controller = PIDController(kp=1.2,  ki=0.08, kd=0.2, output_limit=self.max_lat_acc * 0.95)
+        self.vel_z_controller = PIDController(kp=1.4,  ki=0.08, kd=0.3, output_limit=4.0)  # vertical acc (m/s^2)
 
         # --- Attitude loops (PD) -> torques ---
-        # More conservative attitude control
-        self.roll_controller  = PIDController(kp=1.5, ki=0.0, kd=0.6, output_limit=1.5)
-        self.pitch_controller = PIDController(kp=1.5, ki=0.0, kd=0.6, output_limit=1.5)
-        self.yaw_controller   = PIDController(kp=1.2, ki=0.0, kd=0.4, output_limit=1.0)
+        # Tuned attitude control for better tracking precision
+        self.roll_controller  = PIDController(kp=2.0, ki=0.0, kd=0.8, output_limit=2.0)
+        self.pitch_controller = PIDController(kp=2.0, ki=0.0, kd=0.8, output_limit=2.0)
+        self.yaw_controller   = PIDController(kp=1.5, ki=0.0, kd=0.5, output_limit=1.2)
 
     def reset(self):
         for c in (self.pos_x_controller, self.pos_y_controller, self.pos_z_controller,
@@ -189,19 +189,20 @@ class DroneControllerSimple(DroneController):
         
         # Override with direct position-to-attitude control
         # Position loops directly to desired angles (no velocity cascade)
-        self.pos_x_controller = PIDController(kp=0.3,  ki=0.01, kd=0.05, output_limit=0.2)  # Direct to roll
-        self.pos_y_controller = PIDController(kp=0.3,  ki=0.01, kd=0.05, output_limit=0.2)  # Direct to pitch
-        self.pos_z_controller = PIDController(kp=0.8,  ki=0.05, kd=0.1, output_limit=2.0)   # Direct to thrust
+        # Tuned for better precision while maintaining stability
+        self.pos_x_controller = PIDController(kp=0.6,  ki=0.02, kd=0.08, output_limit=0.25)  # Direct to roll
+        self.pos_y_controller = PIDController(kp=0.6,  ki=0.02, kd=0.08, output_limit=0.25)  # Direct to pitch
+        self.pos_z_controller = PIDController(kp=1.2,  ki=0.08, kd=0.15, output_limit=2.5)   # Direct to thrust
         
         # Disable velocity controllers (not used in this approach)
         self.vel_x_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
         self.vel_y_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
         self.vel_z_controller = PIDController(kp=0.0, ki=0.0, kd=0.0, output_limit=0.0)
         
-        # More conservative attitude control
-        self.roll_controller  = PIDController(kp=1.2, ki=0.0, kd=0.5, output_limit=1.0)
-        self.pitch_controller = PIDController(kp=1.2, ki=0.0, kd=0.5, output_limit=1.0)
-        self.yaw_controller   = PIDController(kp=1.0, ki=0.0, kd=0.4, output_limit=0.8)
+        # More precise attitude control for better tracking
+        self.roll_controller  = PIDController(kp=1.8, ki=0.0, kd=0.6, output_limit=1.2)
+        self.pitch_controller = PIDController(kp=1.8, ki=0.0, kd=0.6, output_limit=1.2)
+        self.yaw_controller   = PIDController(kp=1.3, ki=0.0, kd=0.5, output_limit=1.0)
 
     def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
         pos, vel, angles, acc_meas, gyro_meas = self._extract_state(current_state)
@@ -245,13 +246,13 @@ class DroneControllerRobust(DroneController):
         self.offset_history = []
         self.max_offset_history = 100
 
-        # More conservative attitude gains for stability
-        self.roll_controller.kp  *= 0.8   # Was 0.9
-        self.pitch_controller.kp *= 0.8   # Was 0.9
-        self.yaw_controller.kp   *= 0.9   # Was 0.95
-        self.roll_controller.kd  *= 1.2   # Was 1.1
-        self.pitch_controller.kd *= 1.2   # Was 1.1
-        self.yaw_controller.kd   *= 1.2   # Was 1.1
+        # More precise attitude gains while maintaining stability
+        self.roll_controller.kp  *= 1.1   # Increased precision
+        self.pitch_controller.kp *= 1.1   # Increased precision
+        self.yaw_controller.kp   *= 1.0   # Keep current
+        self.roll_controller.kd  *= 1.0   # Keep current damping
+        self.pitch_controller.kd *= 1.0   # Keep current damping
+        self.yaw_controller.kd   *= 1.0   # Keep current damping
 
     def reset(self):
         super().reset()

@@ -13,13 +13,11 @@ from .drone_model import (
     AngularAcceleration3D,
     QuaternionXYZW
 )
-from .controllers_robust_offsets import DroneControllerRobust
-from .controllers import DroneController, PIDController
+from .controllers_robust_offsets import DroneControllerRobust, PIDController
 
 __all__ = [
     # Core classes
     'DroneModel',
-    'DroneController',
     'DroneControllerRobust',
     'PIDController',
     

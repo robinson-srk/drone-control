@@ -129,14 +129,14 @@ def run_quick_smoke_test():
     
     try:
         from src.core.drone_model import DroneModel
-        from src.core.controllers import DroneController
+        from src.core.controllers_robust_offsets import DroneControllerRobust
         
         # Test basique
         print("   Initialisation du drone...")
         drone = DroneModel(mass=1.0, dt=0.01)
         
         print("   Initialisation du contrôleur...")
-        controller = DroneController(mass=1.0)
+        controller = DroneControllerRobust(mass=1.0)
         
         print("   Test de simulation basique...")
         target = [0, 0, 1]

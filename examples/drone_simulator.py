@@ -18,7 +18,7 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 from src.core.drone_model import DroneModel
-from src.core.controllers import DroneController
+from src.core.controllers_robust_offsets import DroneControllerRobust
 
 
 class DroneSimulator:
@@ -35,7 +35,7 @@ class DroneSimulator:
             dt: Pas de temps de simulation
         """
         self.drone = DroneModel(mass=drone_mass, dt=dt)
-        self.controller = DroneController(mass=drone_mass)
+        self.controller = DroneControllerRobust(mass=drone_mass)
         self.dt = dt
         
         # Historique de simulation
@@ -378,7 +378,7 @@ def main():
     print("=" * 60)
     print("📋 Architecture testée et validée")
     print("🔧 Modèle physique: DroneModel")
-    print("🎮 Contrôleur: DroneController (PID en cascade)")
+    print("🎮 Contrôleur: DroneControllerRobust (PID en cascade robuste)")
     print("🤖 Mode automatique - Pas d'interaction utilisateur requise")
     print()
     

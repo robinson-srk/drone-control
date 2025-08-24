@@ -12,7 +12,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from src.core.drone_model import DroneModel
-from src.core.controllers import DroneController
+from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController
 
 
 def test_waypoint_stability():
@@ -22,7 +22,7 @@ def test_waypoint_stability():
     
     # Configuration de test
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Waypoints simples pour test
     waypoints = [
@@ -190,7 +190,7 @@ def test_improved_controller():
     drone = DroneModel(mass=1.0, dt=0.01)
     
     # Contrôleur temporaire avec gains ajustés
-    from src.core.controllers import PIDController
+    from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController
     
     # Contrôleur de position plus conservateur
     pos_x_controller = PIDController(kp=0.2, ki=0.01, kd=0.1, output_limit=1.0)

@@ -1,14 +1,34 @@
+#!/usr/bin/env python3
 """
-Cœur métier du système de drone
-Contient le modèle physique et les contrôleurs
+Module core du drone
 """
 
-from .drone_model import DroneModel, DroneParameters, DroneState
+from .drone_model import (
+    DroneModel,
+    DroneStateT265,
+    Translation3D,
+    LinearVelocity3D,
+    LinearAcceleration3D,
+    AngularVelocity3D,
+    AngularAcceleration3D,
+    QuaternionXYZW
+)
 from .controllers_robust_offsets import DroneControllerRobust
+from .controllers import DroneController, PIDController
 
 __all__ = [
+    # Core classes
     'DroneModel',
-    'DroneParameters', 
-    'DroneState',
-    'DroneControllerRobust'
+    'DroneController',
+    'DroneControllerRobust',
+    'PIDController',
+    
+    # New T265-style dataclasses
+    'DroneStateT265',
+    'Translation3D',
+    'LinearVelocity3D',
+    'LinearAcceleration3D',
+    'AngularVelocity3D',
+    'AngularAcceleration3D',
+    'QuaternionXYZW',
 ]

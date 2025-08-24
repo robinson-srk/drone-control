@@ -137,10 +137,11 @@ def test_hover_control():
     positions = []
     thrusts = []
     errors = []
+    angles = []
     
     for step in range(1000):  # 10 secondes pour vérifier la stabilité
         state = drone.get_state()
-        positions.append(state.position.to_array().copy())
+        positions.append(state.translation.to_array().copy())
         
         # Calculer les commandes
         thrust, torques = controller.compute_control(state, target, dt=drone.dt)
@@ -150,11 +151,14 @@ def test_hover_control():
         drone.step(thrust, torques)
         
         # Calculer l'erreur
-        error = np.linalg.norm(state.position.to_array() - target)
+        error = np.linalg.norm(state.translation.to_array() - target)
         errors.append(error)
+        
+        # Enregistrer les angles
+        angles.append(state.euler_rpy())
     
     # Analyse avec NOUVEAUX CRITÈRES
-    final_position = drone.position
+    final_position = drone.translation
     final_error = np.linalg.norm(final_position - target)
     errors_array = np.array(errors)
     
@@ -169,8 +173,8 @@ def test_hover_control():
     print(f"   Stabilité (std des 100 dernières): {stability_std:.4f} m")
     
     # Vérifier la stabilité des angles
-    final_angles = drone.angles
-    max_angle = np.max(np.abs(final_angles))
+    final_angles = drone.quaternion
+    max_angle = np.max(np.abs(np.array(angles)))
     print(f"   Angle maximum: {max_angle:.4f} rad ({np.rad2deg(max_angle):.1f}°)")
     
     # NOUVEAUX CRITÈRES DE RÉUSSITE
@@ -264,8 +268,8 @@ def test_controller_response_characteristics():
             
             # Enregistrement
             times.append(time)
-            positions.append(state.position.to_array().copy())
-            errors.append(np.linalg.norm(state.position.to_array() - target))
+            positions.append(state.translation.to_array().copy())
+            errors.append(np.linalg.norm(state.translation.to_array() - target))
             
             # Arrêt si stable
             if len(errors) > 100 and np.std(errors[-50:]) < 0.01:
@@ -319,7 +323,7 @@ def test_controller_robustness():
         # Perturbation plus faible et plus courte à t=15s
         if 14.8 <= time <= 15.2:
             perturbation = np.array([0.3, -0.2, 0.1])  # Perturbation réduite: 0.3m en X, -0.2m en Y, 0.1m en Z
-            drone.position += perturbation
+            drone.translation += perturbation
             perturbations.append(perturbation)
         else:
             perturbations.append(np.zeros(3))
@@ -330,8 +334,8 @@ def test_controller_robustness():
         
         # Enregistrement
         times.append(time)
-        positions.append(state.position.to_array().copy())
-        errors.append(np.linalg.norm(state.position.to_array() - target))
+        positions.append(state.translation.to_array().copy())
+        errors.append(np.linalg.norm(state.translation.to_array() - target))
     
     # Analyse de robustesse
     times = np.array(times)
@@ -411,9 +415,9 @@ def test_controller_waypoint_mission():
         
         # Enregistrement
         times.append(time)
-        positions.append(state.position.to_array().copy())
+        positions.append(state.translation.to_array().copy())
         targets.append(np.array(current_waypoint))
-        errors.append(np.linalg.norm(state.position.to_array() - current_waypoint))
+        errors.append(np.linalg.norm(state.translation.to_array() - current_waypoint))
         
         # Erreur par waypoint
         if len(waypoint_errors) <= current_waypoint_idx:
@@ -491,16 +495,16 @@ def test_controller_gain_sensitivity():
             state = drone.get_state()
             
             # Commande simplifiée
-            pos_error = target - state.position.to_array()
+            pos_error = target - state.translation.to_array()
             acc_desired = pos_x_controller.update(pos_error[0], dt=drone.dt)
             
             # Simulation simplifiée
             drone.velocity[0] += acc_desired * drone.dt
-            drone.position[0] += drone.velocity[0] * drone.dt
+            drone.translation[0] += drone.velocity[0] * drone.dt
             
             # Enregistrement
             times.append(time)
-            errors.append(np.linalg.norm(state.position.to_array() - target))
+            errors.append(np.linalg.norm(state.translation.to_array() - target))
             
             # Arrêt si stable
             if len(errors) > 100 and np.std(errors[-50:]) < 0.01:
@@ -552,7 +556,7 @@ def visualize_controller_performance():
         times.append(time)
         
         state = drone1.get_state()
-        positions.append(state.position.to_array().copy())
+        positions.append(state.translation.to_array().copy())
         targets_pos.append(target_pos.copy())
         
         thrust, torques = controller1.compute_control(state, target_pos, dt=drone1.dt)
@@ -581,7 +585,7 @@ def visualize_controller_performance():
         ])
         
         state = drone2.get_state()
-        positions_traj.append(state.position.to_array().copy())
+        positions_traj.append(state.translation.to_array().copy())
         targets_traj.append(target_traj.copy())
         
         thrust, torques = controller2.compute_control(state, target_traj, dt=drone2.dt)
@@ -693,10 +697,10 @@ def test_controller_detailed_analysis():
         
         # Enregistrement détaillé
         times_hover.append(time)
-        positions_hover.append(state.position.to_array().copy())
+        positions_hover.append(state.translation.to_array().copy())
         velocities_hover.append(state.velocity.to_array().copy())
-        angles_hover.append(state.angles.to_array().copy())
-        errors_hover.append(np.linalg.norm(state.position.to_array() - target_hover))
+        angles_hover.append(state.euler_rpy())
+        errors_hover.append(np.linalg.norm(state.translation.to_array() - target_hover))
     
     # Test 2: Suivi de trajectoire détaillé
     print("   📊 Test 2: Suivi de trajectoire détaillé")
@@ -727,9 +731,9 @@ def test_controller_detailed_analysis():
         
         # Enregistrement
         times_traj.append(time)
-        positions_traj.append(state.position.to_array().copy())
+        positions_traj.append(state.translation.to_array().copy())
         targets_traj.append(target)
-        errors_traj.append(np.linalg.norm(state.position.to_array() - target))
+        errors_traj.append(np.linalg.norm(state.translation.to_array() - target))
     
     # Conversion en arrays numpy
     times_hover = np.array(times_hover)
@@ -929,14 +933,14 @@ def test_controller_real_time_errors():
         state_hover = drone_hover.get_state()
         thrust_hover, torques_hover = controller_hover.compute_control(state_hover, target_hover, dt=drone_hover.dt)
         drone_hover.step(thrust_hover, torques_hover)
-        error_hover = np.linalg.norm(drone_hover.position - target_hover)
+        error_hover = np.linalg.norm(drone_hover.translation - target_hover)
         
         # Suivi de trajectoire
         target_traj = simple_trajectory(time)
         state_traj = drone_traj.get_state()
         thrust_traj, torques_traj = controller_traj.compute_control(state_traj, target_traj, dt=drone_traj.dt)
         drone_traj.step(thrust_traj, torques_traj)
-        error_traj = np.linalg.norm(drone_traj.position - target_traj)
+        error_traj = np.linalg.norm(drone_traj.translation - target_traj)
         
         # Enregistrement
         times.append(time)
@@ -1046,13 +1050,13 @@ def test_forward_movement_control():
         
         # Enregistrement
         times.append(time)
-        positions.append(state.position.to_array().copy())
+        positions.append(state.translation.to_array().copy())
         velocities.append(state.velocity.to_array().copy())
-        angles.append(state.angles.to_array().copy())
-        errors.append(np.linalg.norm(state.position.to_array() - target))
+        angles.append(state.euler_rpy())
+        errors.append(np.linalg.norm(state.translation.to_array() - target))
     
     # Analyse avec MÊMES CRITÈRES que le vol stationnaire
-    final_position = drone.position
+    final_position = drone.translation
     final_error = np.linalg.norm(final_position - target)
     errors_array = np.array(errors)
     times_array = np.array(times)
@@ -1062,8 +1066,8 @@ def test_forward_movement_control():
     max_error = np.max(errors)
     
     # Vérifier la stabilité des angles
-    final_angles = drone.angles
-    max_angle = np.max(np.abs(angles))
+    final_angles = drone.quaternion
+    max_angle = np.max(np.abs(np.array(angles)))
     
     print(f"   Position initiale: [0, 0, 1.0]")
     print(f"   Cible: {target}")

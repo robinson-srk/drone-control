@@ -1,220 +1,127 @@
 #!/usr/bin/env python3
 """
-Contrôleurs PID pour le drone
+PID + Drone controllers adapted to DroneStateT265 (translation + quaternion).
+Works with:
+- New T265 dataclass: has attributes .translation, .velocity, .rotation and method .euler_rpy()
+- Legacy dataclass: .position, .velocity, .angles (roll,pitch,yaw)
+- Dicts with keys ["position"/"translation"], ["velocity"], and ["angles"] or ["rotation"]
+
+Angles are always handled internally as roll, pitch, yaw (radians).
 """
 
+import math
 import numpy as np
 from src.core.controllers import DroneController
 
 
 class DroneControllerRobust(DroneController):
-    """
-    Contrôleur robuste qui peut estimer et compenser les offsets de capteurs
-    """
-    
+    """Contrôleur robuste avec estimation/compensation d'offset d'angles."""
+
     def __init__(self, mass=1.0, enable_offset_estimation=True):
-        """
-        Initialise le contrôleur robuste
-        
-        Args:
-            mass: Masse du drone en kg
-            enable_offset_estimation: Active l'estimation d'offset
-        """
         super().__init__(mass)
-        
-        # Paramètres d'estimation d'offset
         self.enable_offset_estimation = enable_offset_estimation
-        self.estimated_angle_offset = np.zeros(3)  # [roll, pitch, yaw]
-        self.offset_estimation_gain = 0.01  # Gain d'apprentissage de l'offset
-        
-        # Filtres pour l'estimation d'offset
-        self.offset_filter_alpha = 0.95  # Filtre passe-bas
+        self.estimated_angle_offset = np.zeros(3)  # [roll, pitch, yaw] (rad)
+        self.offset_filter_alpha = 0.95
         self.offset_history = []
         self.max_offset_history = 100
-        
-        # Contrôleurs adaptatifs avec gains plus robustes
+
+        # Robustify a bit
         self._setup_robust_controllers()
-    
+
     def _setup_robust_controllers(self):
-        """Configure les contrôleurs avec des gains plus robustes"""
-        # Contrôleurs de position plus robustes (gains réduits pour la stabilité)
         self.pos_x_controller.kp *= 0.8
         self.pos_y_controller.kp *= 0.8
         self.pos_z_controller.kp *= 0.9
-        
-        # Contrôleurs d'attitude plus robustes
-        self.roll_controller.kp *= 1.2
+
+        self.roll_controller.kp  *= 1.2
         self.pitch_controller.kp *= 1.2
-        self.yaw_controller.kp *= 1.1
-    
+        self.yaw_controller.kp   *= 1.1
+
     def reset(self):
-        """Remet à zéro tous les contrôleurs et l'estimation d'offset"""
         super().reset()
         self.estimated_angle_offset = np.zeros(3)
         self.offset_history.clear()
-    
-    def estimate_angle_offset(self, perceived_angles, real_angles, dt):
-        """
-        Estime l'offset des capteurs d'angles
-        
-        Args:
-            perceived_angles: Angles perçus par les capteurs
-            real_angles: Angles réels (si disponibles)
-            dt: Pas de temps
-        """
+
+    def estimate_angle_offset(self, perceived_angles: np.ndarray, real_angles: np.ndarray | None, dt: float):
         if not self.enable_offset_estimation:
             return
-        
-        # Si on a accès aux angles réels, calculer l'offset directement
         if real_angles is not None:
             current_offset = perceived_angles - real_angles
         else:
-            # Sinon, estimer l'offset basé sur la stabilité du système
-            # Cette méthode est moins précise mais peut aider
-            current_offset = np.zeros(3)
-            
-            # Si le drone est stable (vitesse faible), l'offset peut être estimé
-            # à partir de la différence entre l'angle désiré et l'angle perçu
+            # fallback: use moving average of recent offsets if available
             if len(self.offset_history) > 10:
-                # Utiliser la moyenne des offsets récents
-                recent_offsets = np.array(self.offset_history[-10:])
-                current_offset = np.mean(recent_offsets, axis=0)
-        
-        # Filtrage passe-bas pour éviter les oscillations
+                current_offset = np.mean(np.array(self.offset_history[-10:]), axis=0)
+            else:
+                current_offset = np.zeros(3)
+
+        # low-pass
         self.estimated_angle_offset = (
             self.offset_filter_alpha * self.estimated_angle_offset +
-            (1 - self.offset_filter_alpha) * current_offset
+            (1.0 - self.offset_filter_alpha) * current_offset
         )
-        
-        # Stocker l'historique
+
         self.offset_history.append(self.estimated_angle_offset.copy())
         if len(self.offset_history) > self.max_offset_history:
             self.offset_history.pop(0)
-    
+
     def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
-        """
-        Calcule les commandes de contrôle avec compensation d'offset
-        
-        Args:
-            current_state: État actuel du drone (avec offset)
-            target_position: Position cible [x, y, z]
-            target_yaw: Yaw cible en radians
-            dt: Pas de temps
-            
-        Returns:
-            tuple: (thrust, torques) où torques = [τx, τy, τz]
-        """
-        # Extraire les données de l'état (handle both dict and dataclass)
-        if hasattr(current_state, 'position'):
-            # New dataclass structure
-            if hasattr(current_state.position, 'to_array'):
-                pos = current_state.position.to_array()
-                vel = current_state.velocity.to_array()
-                perceived_angles = current_state.angles.to_array()
-            else:
-                pos = current_state.position
-                vel = current_state.velocity
-                perceived_angles = current_state.angles
-        else:
-            pos = current_state['position']
-            vel = current_state['velocity']
-            perceived_angles = current_state['angles']
-        
-        # Compenser l'offset estimé pour obtenir les angles "réels"
+        pos, vel, perceived_angles = self._extract_state(current_state)
+
+        # Compensate angle offset
         compensated_angles = perceived_angles - self.estimated_angle_offset
-        
-        # Erreurs de position
-        pos_error = target_position - pos
-        
-        # Boucle de position → vitesse désirée
+
+        # Position -> velocity setpoints
+        pos_error = np.asarray(target_position, dtype=float) - pos
         vel_x_desired = self.pos_x_controller.update(pos_error[0], dt)
         vel_y_desired = self.pos_y_controller.update(pos_error[1], dt)
         vel_z_desired = self.pos_z_controller.update(pos_error[2], dt)
-        
-        # Erreurs de vitesse
+
+        # Velocity -> acceleration setpoints
         vel_error = np.array([vel_x_desired, vel_y_desired, vel_z_desired]) - vel
-        
-        # Boucle de vitesse → accélération désirée
         acc_x_desired = self.vel_x_controller.update(vel_error[0], dt)
         acc_y_desired = self.vel_y_controller.update(vel_error[1], dt)
         acc_z_desired = self.vel_z_controller.update(vel_error[2], dt)
-        
-        # Conversion accélération → angles et poussée
+
+        # Thrust + desired attitude
         thrust = self.mass * (self.g + acc_z_desired)
-        thrust = np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g)
-        
-        # Angles désirés (limités pour la stabilité)
-        roll_desired = np.clip(acc_y_desired / self.g, -0.25, 0.25)
-        pitch_desired = np.clip(-acc_x_desired / self.g, -0.25, 0.25)
-        
-        # Erreurs d'attitude (utiliser les angles compensés)
-        roll_error = roll_desired - compensated_angles[0]
+        thrust = float(np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g))
+
+        roll_desired  = float(np.clip(acc_y_desired / self.g, -0.25, 0.25))
+        pitch_desired = float(np.clip(-acc_x_desired / self.g, -0.25, 0.25))
+
+        # Attitude errors (with compensated angles)
+        roll_error  = roll_desired  - compensated_angles[0]
         pitch_error = pitch_desired - compensated_angles[1]
-        yaw_error = target_yaw - compensated_angles[2]
-        
-        # Normaliser l'erreur de yaw entre -π et π
-        yaw_error = np.arctan2(np.sin(yaw_error), np.cos(yaw_error))
-        
-        # Couples désirés
+        yaw_error   = target_yaw    - compensated_angles[2]
+        yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
+
         torque_x = self.roll_controller.update(roll_error, dt)
         torque_y = self.pitch_controller.update(pitch_error, dt)
         torque_z = self.yaw_controller.update(yaw_error, dt)
-        
-        return thrust, np.array([torque_x, torque_y, torque_z])
-    
+
+        return thrust, np.array([torque_x, torque_y, torque_z], dtype=float)
+
     def _calculate_offset_effect(self, perceived_angles, estimated_offset):
-        """
-        Calcule l'effet de l'offset sur la position du drone
-        
-        Args:
-            perceived_angles: Angles perçus par les capteurs
-            estimated_offset: Offset estimé des capteurs
-            
-        Returns:
-            NDArray[np.float64]: Effet de l'offset sur la position [x, y, z]
-        """
-        # L'effet de l'offset dépend de l'angle de pitch
-        # Un offset de pitch positif fait que le drone avance plus que prévu
-        
-        # Calculer l'angle de pitch compensé
         compensated_pitch = perceived_angles[1] - estimated_offset[1]
-        
-        # L'effet sur X (avance) dépend du pitch compensé
-        # Si le pitch compensé est positif, le drone avance plus
-        pitch_effect_x = compensated_pitch * 0.5  # Facteur d'échelle
-        
-        # L'effet sur Y (dérapage) dépend du roll compensé
-        compensated_roll = perceived_angles[0] - estimated_offset[0]
-        roll_effect_y = compensated_roll * 0.5  # Facteur d'échelle
-        
-        # L'effet sur Z (altitude) est minimal pour les petits angles
+        compensated_roll  = perceived_angles[0] - estimated_offset[0]
+        pitch_effect_x = compensated_pitch * 0.5
+        roll_effect_y  = compensated_roll  * 0.5
         z_effect = 0.0
-        
-        return np.array([pitch_effect_x, roll_effect_y, z_effect])
-    
+        return np.array([pitch_effect_x, roll_effect_y, z_effect], dtype=float)
+
     def get_controller_info(self):
-        """Retourne les informations sur l'état des contrôleurs et l'estimation d'offset"""
-        base_info = super().get_controller_info()
-        base_info.update({
+        info = super().get_controller_info()
+        info.update({
             'estimated_angle_offset_deg': np.degrees(self.estimated_angle_offset),
             'offset_estimation_enabled': self.enable_offset_estimation,
-            'offset_history_length': len(self.offset_history)
+            'offset_history_length': len(self.offset_history),
         })
-        return base_info
-    
+        return info
+
     def set_estimated_offset(self, roll_offset=0.0, pitch_offset=0.0, yaw_offset=0.0):
-        """
-        Définit manuellement l'offset estimé
-        
-        Args:
-            roll_offset: Offset du roll en radians
-            pitch_offset: Offset du pitch en radians
-            yaw_offset: Offset du yaw en radians
-        """
-        self.estimated_angle_offset = np.array([roll_offset, pitch_offset, yaw_offset])
+        self.estimated_angle_offset = np.array([roll_offset, pitch_offset, yaw_offset], dtype=float)
         print(f"Offset estimé défini: roll={np.degrees(roll_offset):.2f}°, "
               f"pitch={np.degrees(pitch_offset):.2f}°, yaw={np.degrees(yaw_offset):.2f}°")
-    
+
     def get_estimated_offset(self):
-        """Retourne l'offset estimé actuel"""
         return self.estimated_angle_offset.copy()

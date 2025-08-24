@@ -1,653 +1,447 @@
 #!/usr/bin/env python3
 """
-Modèle physique du drone quadricoptère
-Version améliorée avec dataclasses, typage et paramètres organisés
+Modèle physique du drone avec simulation des capteurs
 """
 
-from dataclasses import dataclass, field
-from typing import List, Tuple, Dict, Any, Optional
 import numpy as np
+import math
+from dataclasses import dataclass, field
 from numpy.typing import NDArray
+import time
 
 
-@dataclass
-class DroneParameters:
-    """
-    Paramètres physiques du drone avec unités spécifiées
-    """
-    # Paramètres de masse et inertie
-    mass: float = 1.0                    # [kg] - Masse totale du drone
-    inertia_roll: float = 0.1            # [kg⋅m²] - Moment d'inertie autour de l'axe X (roll)
-    inertia_pitch: float = 0.1           # [kg⋅m²] - Moment d'inertie autour de l'axe Y (pitch)
-    inertia_yaw: float = 0.1             # [kg⋅m²] - Moment d'inertie autour de l'axe Z (yaw)
-    
-    # Paramètres physiques
-    gravity: float = 9.81                 # [m/s²] - Accélération gravitationnelle
-    dt: float = 0.01                     # [s] - Pas de temps de simulation
-    
-    # Limites de sécurité
-    max_roll_angle: float = np.pi        # [rad] - Angle de roll maximum (±180°)
-    max_pitch_angle: float = np.pi       # [rad] - Angle de pitch maximum (±180°)
-    max_yaw_angle: float = np.pi         # [rad] - Angle de yaw maximum (±180°)
-    
-    # Paramètres de contrôle
-    max_thrust: float = 20.0             # [N] - Poussée maximale
-    min_thrust: float = 0.0              # [N] - Poussée minimale
-    max_torque: float = 2.0              # [N⋅m] - Couple maximum par axe
-    
-    # Paramètres de latence système
-    command_latency: float = 0.010       # [s] - Latence de commande (10ms typique Betaflight)
-    
-    # Paramètres de bruit et latence de mesure
-    measurement_latency: float = 0.010   # [s] - Latence de mesure (10ms typique)
-    position_noise_std: float = 0.01     # [m] - Bruit position (1cm typique)
-    velocity_noise_std: float = 0.05     # [m/s] - Bruit vitesse (5cm/s typique)
-    angle_noise_std: float = 0.002       # [rad] - Bruit angle (~0.1° typique)
-    angular_rate_noise_std: float = 0.01 # [rad/s] - Bruit taux rotation (~0.6°/s typique)
-    
-    # Paramètres d'offset des capteurs (simulation d'incertitude de position initiale)
-    angle_offset: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))  # [rad] - Offset [roll, pitch, yaw]
-
+# -------- Elementary types (each with x,y,z like the T265) --------
 
 @dataclass
-class DroneState:
-    """
-    État complet du drone avec unités spécifiées
-    """
-    # Position et orientation
-    position: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))      # [m] - Position [x, y, z]
-    velocity: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))      # [m/s] - Vitesse [vx, vy, vz]
-    angles: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3))        # [rad] - Angles [roll, pitch, yaw]
-    angular_rates: NDArray[np.float64] = field(default_factory=lambda: np.zeros(3)) # [rad/s] - Taux de rotation [p, q, r]
-    
-    def __post_init__(self) -> None:
-        """Validation des types après initialisation"""
-        self.position = np.asarray(self.position, dtype=np.float64)
-        self.velocity = np.asarray(self.velocity, dtype=np.float64)
-        self.angles = np.asarray(self.angles, dtype=np.float64)
-        self.angular_rates = np.asarray(self.angular_rates, dtype=np.float64)
-    
-    def copy(self) -> 'DroneState':
-        """Retourne une copie profonde de l'état"""
-        return DroneState(
-            position=self.position.copy(),
-            velocity=self.velocity.copy(),
-            angles=self.angles.copy(),
-            angular_rates=self.angular_rates.copy()
-        )
-
-
-@dataclass
-class Position3D:
-    """Position 3D en mètres"""
-    x: float = 0.0  # [m] - Position X
-    y: float = 0.0  # [m] - Position Y
-    z: float = 0.0  # [m] - Position Z
-    
-    def to_array(self) -> NDArray[np.float64]:
-        """Convertit en array numpy"""
-        return np.array([self.x, self.y, self.z], dtype=np.float64)
-    
+class Translation3D:
+    """Translation [m]"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z], dtype=np.float64)
     @classmethod
-    def from_array(cls, arr: NDArray[np.float64]) -> 'Position3D':
-        """Crée depuis un array numpy"""
-        return cls(x=arr[0], y=arr[1], z=arr[2])
+    def from_array(cls, a: NDArray[np.float64]) -> "Translation3D": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]))
 
 @dataclass
-class Velocity3D:
-    """Vitesse 3D en mètres par seconde"""
-    vx: float = 0.0  # [m/s] - Vitesse X
-    vy: float = 0.0  # [m/s] - Vitesse Y
-    vz: float = 0.0  # [m/s] - Vitesse Z
-    
-    def to_array(self) -> NDArray[np.float64]:
-        """Convertit en array numpy"""
-        return np.array([self.vx, self.vy, self.vz], dtype=np.float64)
-    
+class LinearVelocity3D:
+    """Linear velocity [m/s]"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z], dtype=np.float64)
     @classmethod
-    def from_array(cls, arr: NDArray[np.float64]) -> 'Velocity3D':
-        """Crée depuis un array numpy"""
-        return cls(vx=arr[0], vy=arr[1], vz=arr[2])
+    def from_array(cls, a: NDArray[np.float64]) -> "LinearVelocity3D": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]))
 
 @dataclass
-class Angles3D:
-    """Angles 3D en radians"""
-    roll: float = 0.0   # [rad] - Angle de roll
-    pitch: float = 0.0  # [rad] - Angle de pitch
-    yaw: float = 0.0    # [rad] - Angle de yaw
-    
-    def to_array(self) -> NDArray[np.float64]:
-        """Convertit en array numpy"""
-        return np.array([self.roll, self.pitch, self.yaw], dtype=np.float64)
-    
+class LinearAcceleration3D:
+    """Linear acceleration [m/s^2]"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z], dtype=np.float64)
     @classmethod
-    def from_array(cls, arr: NDArray[np.float64]) -> 'Angles3D':
-        """Crée depuis un array numpy"""
-        return cls(roll=arr[0], pitch=arr[1], yaw=arr[2])
+    def from_array(cls, a: NDArray[np.float64]) -> "LinearAcceleration3D": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]))
 
 @dataclass
-class AngularRates3D:
-    """Taux de rotation 3D en radians par seconde"""
-    p: float = 0.0  # [rad/s] - Taux de rotation roll
-    q: float = 0.0  # [rad/s] - Taux de rotation pitch
-    r: float = 0.0  # [rad/s] - Taux de rotation yaw
-    
-    def to_array(self) -> NDArray[np.float64]:
-        """Convertit en array numpy"""
-        return np.array([self.p, self.q, self.r], dtype=np.float64)
-    
+class AngularVelocity3D:
+    """Angular velocity [rad/s]"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z], dtype=np.float64)
     @classmethod
-    def from_array(cls, arr: NDArray[np.float64]) -> 'AngularRates3D':
-        """Crée depuis un array numpy"""
-        return cls(p=arr[0], q=arr[1], r=arr[2])
+    def from_array(cls, a: NDArray[np.float64]) -> "AngularVelocity3D": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]))
 
 @dataclass
-class DroneStateReturn:
+class AngularAcceleration3D:
+    """Angular acceleration [rad/s^2]"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z], dtype=np.float64)
+    @classmethod
+    def from_array(cls, a: NDArray[np.float64]) -> "AngularAcceleration3D": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]))
+
+@dataclass
+class QuaternionXYZW:
+    """Rotation as quaternion (x,y,z,w)"""
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    w: float = 1.0
+    def to_array(self) -> NDArray[np.float64]: return np.array([self.x, self.y, self.z, self.w], dtype=np.float64)
+    @classmethod
+    def from_array(cls, a: NDArray[np.float64]) -> "QuaternionXYZW": return cls(x=float(a[0]), y=float(a[1]), z=float(a[2]), w=float(a[3]))
+    def to_euler_rpy(self) -> tuple[float, float, float]:
+        """
+        Convert quaternion (x,y,z,w) to Euler angles (roll, pitch, yaw) in radians.
+        Convention: aerospace Tait-Bryan angles (X=roll, Y=pitch, Z=yaw).
+        """
+        x, y, z, w = self.x, self.y, self.z, self.w
+
+        # roll (X)
+        sinr_cosp = 2.0 * (w * x + y * z)
+        cosr_cosp = 1.0 - 2.0 * (x * x + y * y)
+        roll = math.atan2(sinr_cosp, cosr_cosp)
+
+        # pitch (Y)
+        sinp = 2.0 * (w * y - z * x)
+        if abs(sinp) >= 1.0:
+            pitch = math.copysign(math.pi / 2.0, sinp)  # clamp at 90°
+        else:
+            pitch = math.asin(sinp)
+
+        # yaw (Z)
+        siny_cosp = 2.0 * (w * z + x * y)
+        cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+        yaw = math.atan2(siny_cosp, cosy_cosp)
+
+        return roll, pitch, yaw
+
+# -------- T265 state (exact field names from rs.pose_data) --------
+
+@dataclass
+class DroneStateT265:
     """
-    État retourné par get_state() avec unités spécifiées
+    Matches librealsense T265 pose_data fields exactly.
+    All values are relative to the origin at startup (T265 frame).
     """
-    position: Position3D = field(default_factory=Position3D)      # [m] - Position [x, y, z]
-    velocity: Velocity3D = field(default_factory=Velocity3D)      # [m/s] - Vitesse [vx, vy, vz]
-    angles: Angles3D = field(default_factory=Angles3D)            # [rad] - Angles [roll, pitch, yaw]
-    angular_rates: AngularRates3D = field(default_factory=AngularRates3D) # [rad/s] - Taux de rotation [p, q, r]
+    translation: Translation3D = field(default_factory=Translation3D)                 # [m]
+    velocity: LinearVelocity3D = field(default_factory=LinearVelocity3D)             # [m/s]
+    acceleration: LinearAcceleration3D = field(default_factory=LinearAcceleration3D) # [m/s^2]
+    angular_velocity: AngularVelocity3D = field(default_factory=AngularVelocity3D)   # [rad/s]
+    angular_acceleration: AngularAcceleration3D = field(default_factory=AngularAcceleration3D) # [rad/s^2]
+    rotation: QuaternionXYZW = field(default_factory=QuaternionXYZW)                 # quaternion (x,y,z,w)
 
-
-
+    def euler_rpy(self) -> tuple[float, float, float]:
+        """Convenience: returns (roll, pitch, yaw) in radians derived from `rotation`."""
+        return self.rotation.to_euler_rpy()
 
 
 class DroneModel:
     """
-    Modèle physique amélioré d'un drone quadricoptère
-    Utilise des dataclasses pour une meilleure organisation et typage
+    Modèle physique du drone avec simulation des capteurs
     """
     
-    def __init__(self, mass: float = 1.0, dt: float = 0.01, params: Optional[DroneParameters] = None) -> None:
+    def __init__(self, mass=1.0, dt=0.01, enable_sensor_noise=True, enable_sensor_latency=True):
         """
-        Initialise le modèle de drone
+        Initialise le modèle du drone
         
         Args:
-            mass: Masse du drone [kg] (maintenu pour compatibilité)
-            dt: Pas de temps [s] (maintenu pour compatibilité)
-            params: Paramètres du drone (utilise les valeurs par défaut si None)
+            mass: Masse du drone en kg
+            dt: Pas de temps de simulation en secondes
+            enable_sensor_noise: Active le bruit des capteurs
+            enable_sensor_latency: Active la latence des capteurs
         """
-        # Créer les paramètres avec les valeurs fournies ou par défaut
-        if params is None:
-            self.params = DroneParameters(mass=mass, dt=dt)
-        else:
-            # Mettre à jour les paramètres fournis avec mass et dt
-            params.mass = mass
-            params.dt = dt
-            self.params = params
+        # Paramètres physiques
+        self.mass = mass
+        self.dt = dt
+        self.g = 9.81  # Accélération gravitationnelle
         
-        self.state: DroneState = DroneState()
+        # Inertie (simplifiée - matrice diagonale)
+        self.inertia = np.array([0.01, 0.01, 0.02])  # [Ixx, Iyy, Izz] en kg⋅m²
         
-        # Vecteur des moments d'inertie [kg⋅m²]
-        self._inertia_vector: NDArray[np.float64] = np.array([
-            self.params.inertia_roll,
-            self.params.inertia_pitch,
-            self.params.inertia_yaw
-        ], dtype=np.float64)
+        # État actuel
+        self.translation = np.zeros(3)  # Position [x, y, z] en m
+        self.velocity = np.zeros(3)     # Vitesse [vx, vy, vz] en m/s
+        self.acceleration = np.zeros(3) # Accélération [ax, ay, az] en m/s²
         
-        # Buffer de commandes différées pour simuler la latence
-        self._command_buffer: List[Tuple[float, float, NDArray[np.float64]]] = []
-        self._current_time: float = 0.0
+        # Orientation (quaternion)
+        self.quaternion = np.array([0.0, 0.0, 0.0, 1.0])  # [x, y, z, w]
         
-        # Buffer de mesures pour simuler la latence de mesure
-        self._measurement_buffer: List[Tuple[float, DroneState]] = []
+        # Vitesses angulaires
+        self.angular_velocity = np.zeros(3)      # [ωx, ωy, ωz] en rad/s
+        self.angular_acceleration = np.zeros(3)  # [αx, αy, αz] en rad/s²
+        
+        # Paramètres des capteurs
+        self.enable_sensor_noise = enable_sensor_noise
+        self.enable_sensor_latency = enable_sensor_latency
+        
+        # Bruit des capteurs (écart-type)
+        self.position_noise_std = 0.01    # 1 cm
+        self.velocity_noise_std = 0.05    # 5 cm/s
+        self.acceleration_noise_std = 0.1  # 0.1 m/s²
+        self.angular_noise_std = 0.01     # 0.01 rad ≈ 0.57°
+        self.angular_velocity_noise_std = 0.05  # 0.05 rad/s
+        
+        # Latence des capteurs
+        self.sensor_latency = 0.02  # 20 ms
+        self.state_history = []
+        self.max_history_length = int(self.sensor_latency / self.dt) + 1
+        
+        # Temps de la dernière mesure
+        self.last_measurement_time = 0.0
+        
+        # Niveaux de bruit actuels
+        self.current_noise_levels = {
+            'position': 0.0,
+            'velocity': 0.0,
+            'acceleration': 0.0,
+            'angular': 0.0,
+            'angular_velocity': 0.0
+        }
     
-    def reset(self) -> None:
-        """Remet le drone à l'état initial"""
-        self.state = DroneState()
-        self._command_buffer.clear()
-        self._measurement_buffer.clear()
-        self._current_time = 0.0
+    def reset(self):
+        """Remet à zéro l'état du drone"""
+        self.translation = np.zeros(3)
+        self.velocity = np.zeros(3)
+        self.acceleration = np.zeros(3)
+        self.quaternion = np.array([0.0, 0.0, 0.0, 1.0])
+        self.angular_velocity = np.zeros(3)
+        self.angular_acceleration = np.zeros(3)
+        self.state_history.clear()
+        self.last_measurement_time = 0.0
     
-    def step(self, thrust: float, torques: NDArray[np.float64], step_second: Optional[float] = None) -> None:
-        """
-        Effectue une étape de simulation
-        
-        Args:
-            thrust: Poussée totale [N] (vers le haut du drone)
-            torques: Couple [τx, τy, τz] [N⋅m] pour roll, pitch, yaw
-            step_second: Durée totale de cette étape [s] (défaut: self.params.dt)
-        """
-        # Utiliser la durée fournie ou la durée par défaut
-        if step_second is None:
-            step_second = self.params.dt
-        
-        # Calculer le nombre de sous-étapes nécessaires
-        num_substeps = max(1, int(step_second / self.params.dt))
-        dt_substep = step_second / num_substeps
-        
-        # Effectuer les sous-étapes avec la précision dt
-        for _ in range(num_substeps):
-            # Validation des entrées
-            thrust = np.clip(thrust, self.params.min_thrust, self.params.max_thrust)
-            torques = np.asarray(torques, dtype=np.float64)
-            torques = np.clip(torques, -self.params.max_torque, self.params.max_torque)
-            
-            # 1. DYNAMIQUE ROTATIONNELLE
-            # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
-            angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
-            
-            # Intégration des taux de rotation [rad/s]
-            self.state.angular_rates += angular_acceleration * dt_substep
-            
-            # Intégration des angles [rad]
-            self.state.angles += self.state.angular_rates * dt_substep
-            
-            # Limitation des angles pour éviter les singularités
-            self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
-            self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
-            self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
-            
-            # 2. DYNAMIQUE TRANSITIONNELLE
-            # Matrice de rotation du corps vers le monde
-            rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
-            
-            # Force de poussée dans le repère monde [N]
-            thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
-            thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
-            
-            # Forces totales dans le repère monde [N]
-            gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
-            total_forces: NDArray[np.float64] = thrust_world + gravity_force
-            
-            # Accélération [m/s²] = Force [N] / Masse [kg]
-            acceleration: NDArray[np.float64] = total_forces / self.params.mass
-            
-            # Intégration de la vitesse [m/s]
-            self.state.velocity += acceleration * dt_substep
-            
-            # Intégration de la position [m]
-            self.state.position += self.state.velocity * dt_substep
-            
-            # Mettre à jour le temps de simulation
-            self._current_time += dt_substep
-    
-    def _apply_dynamics(self, thrust: float, torques: NDArray[np.float64]) -> None:
-        """
-        Applique la dynamique du drone (méthode interne)
-        
-        Args:
-            thrust: Poussée totale [N]
-            torques: Couple [τx, τy, τz] [N⋅m]
-        """
-        # 1. DYNAMIQUE ROTATIONNELLE
-        # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
-        angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
-        
-        # Intégration des taux de rotation [rad/s]
-        self.state.angular_rates += angular_acceleration * self.params.dt
-        
-        # Intégration des angles [rad]
-        self.state.angles += self.state.angular_rates * self.params.dt
-        
-        # Limitation des angles pour éviter les singularités
-        self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
-        self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
-        self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
-        
-        # 2. DYNAMIQUE TRANSITIONNELLE
-        # Matrice de rotation du corps vers le monde
-        rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
-        
-        # Force de poussée dans le repère monde [N]
-        thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
-        thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
-        
-        # Forces totales dans le repère monde [N]
-        gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
-        total_forces: NDArray[np.float64] = thrust_world + gravity_force
-        
-        # Accélération [m/s²] = Force [N] / Masse [kg]
-        acceleration: NDArray[np.float64] = total_forces / self.params.mass
-        
-        # Intégration de la vitesse [m/s]
-        self.state.velocity += acceleration * self.params.dt
-        
-        # Intégration de la position [m]
-        self.state.position += self.state.velocity * self.params.dt
-    
-    def _compute_rotation_matrix(self) -> NDArray[np.float64]:
-        """
-        Calcule la matrice de rotation du repère corps vers le repère monde
-        Convention ZYX (yaw, pitch, roll)
-        
-        Returns:
-            NDArray[np.float64]: Matrice de rotation 3x3
-        """
-        roll, pitch, yaw = self.state.angles
-        
-        # Matrices de rotation élémentaires
-        # Rotation autour de l'axe X (roll)
-        Rx: NDArray[np.float64] = np.array([
-            [1.0, 0.0, 0.0],
-            [0.0, np.cos(roll), np.sin(roll)],
-            [0.0, -np.sin(roll), np.cos(roll)]
-        ], dtype=np.float64)
-        
-        # Rotation autour de l'axe Y (pitch)
-        Ry: NDArray[np.float64] = np.array([
-            [np.cos(pitch), 0.0, -np.sin(pitch)],
-            [0.0, 1.0, 0.0],
-            [np.sin(pitch), 0.0, np.cos(pitch)]
-        ], dtype=np.float64)
-        
-        # Rotation autour de l'axe Z (yaw)
-        Rz: NDArray[np.float64] = np.array([
-            [np.cos(yaw), -np.sin(yaw), 0.0],
-            [np.sin(yaw), np.cos(yaw), 0.0],
-            [0.0, 0.0, 1.0]
-        ], dtype=np.float64)
-        
-        # Composition des rotations: R = Rz @ Ry @ Rx
-        return Rz @ Ry @ Rx
-    
-    def _compute_rotation_matrix_from_angles(self, angles: NDArray[np.float64]) -> NDArray[np.float64]:
-        """
-        Calcule la matrice de rotation à partir d'angles donnés
-        
-        Args:
-            angles: Angles [roll, pitch, yaw] en [rad]
-            
-        Returns:
-            NDArray[np.float64]: Matrice de rotation 3x3
-        """
-        roll, pitch, yaw = angles
-        
-        # Matrices de rotation élémentaires
-        # Rotation autour de l'axe X (roll)
-        Rx: NDArray[np.float64] = np.array([
-            [1.0, 0.0, 0.0],
-            [0.0, np.cos(roll), np.sin(roll)],
-            [0.0, -np.sin(roll), np.cos(roll)]
-        ], dtype=np.float64)
-        
-        # Rotation autour de l'axe Y (pitch)
-        Ry: NDArray[np.float64] = np.array([
-            [np.cos(pitch), 0.0, -np.sin(pitch)],
-            [0.0, 1.0, 0.0],
-            [np.sin(pitch), 0.0, np.cos(pitch)]
-        ], dtype=np.float64)
-        
-        # Rotation autour de l'axe Z (yaw)
-        Rz: NDArray[np.float64] = np.array([
-            [np.cos(yaw), -np.sin(yaw), 0.0],
-            [np.sin(yaw), np.cos(yaw), 0.0],
-            [0.0, 0.0, 1.0]
-        ], dtype=np.float64)
-        
-        # Composition des rotations: R = Rz @ Ry @ Rx
-        return Rz @ Ry @ Rx
-    
-    def _add_measurement_noise(self, state: DroneState) -> DroneState:
-        """
-        Ajoute du bruit gaussien réaliste aux mesures
-        
-        Args:
-            state: État réel du drone
-            
-        Returns:
-            DroneState: État avec bruit ajouté
-        """
-        # Créer une copie pour ne pas modifier l'état original
-        noisy_state = state.copy()
-        
-        # Bruit sur la position [m]
-        position_noise = np.random.normal(0, self.params.position_noise_std, 3)
-        noisy_state.position += position_noise
-        
-        # Bruit sur la vitesse [m/s]
-        velocity_noise = np.random.normal(0, self.params.velocity_noise_std, 3)
-        noisy_state.velocity += velocity_noise
-        
-        # Bruit sur les angles [rad]
-        angle_noise = np.random.normal(0, self.params.angle_noise_std, 3)
-        noisy_state.angles += angle_noise
-        
-        # Bruit sur les taux de rotation [rad/s]
-        angular_rate_noise = np.random.normal(0, self.params.angular_rate_noise_std, 3)
-        noisy_state.angular_rates += angular_rate_noise
-        
-        return noisy_state
-    
-    def get_state(self) -> DroneStateReturn:
-        """
-        Retourne l'état RÉEL du drone (sans bruit ni latence)
-        
-        Returns:
-            DroneStateReturn: État réel du drone
-        """
-        return DroneStateReturn(
-            position=Position3D.from_array(self.state.position),           # [m] - Position [x, y, z]
-            velocity=Velocity3D.from_array(self.state.velocity),           # [m/s] - Vitesse [vx, vy, vz]
-            angles=Angles3D.from_array(self.state.angles),                 # [rad] - Angles [roll, pitch, yaw]
-            angular_rates=AngularRates3D.from_array(self.state.angular_rates) # [rad/s] - Taux de rotation [p, q, r]
-        )
-    
-    def get_perceived_state(self) -> DroneStateReturn:
-        """
-        Retourne l'état PERÇU par l'extérieur (avec bruit et latence de mesure)
-        
-        Returns:
-            DroneStateReturn: État perçu avec bruit et latence
-        """
-        # RÉCUPÉRER LA MESURE LA PLUS RÉCENTE DISPONIBLE
-        current_measurement_time = self._current_time - self.params.measurement_latency
-        
-        # Chercher la mesure la plus proche dans le temps
-        best_measurement = None
-        best_time_diff = float('inf')
-        
-        for measurement_time, measurement_state in self._measurement_buffer:
-            time_diff = abs(measurement_time - current_measurement_time)
-            if time_diff < best_time_diff:
-                best_time_diff = time_diff
-                best_measurement = measurement_state
-        
-        # Si aucune mesure disponible, utiliser l'état actuel
-        if best_measurement is None:
-            best_measurement = self.state
-        
-        # AJOUTER DU BRUIT GAUSSIEN RÉALISTE
-        noisy_state = self._add_measurement_noise(best_measurement)
-        
-        # APPLIQUER L'OFFSET DES CAPTEURS AUX ANGLES
-        angles_with_offset = noisy_state.angles + self.params.angle_offset
-        
-        # RETOURNER L'ÉTAT PERÇU (même structure que get_state)
-        return DroneStateReturn(
-            position=Position3D.from_array(noisy_state.position),                 # [m] - Position perçue avec bruit
-            velocity=Velocity3D.from_array(noisy_state.velocity),                 # [m/s] - Vitesse perçue avec bruit
-            angles=Angles3D.from_array(angles_with_offset),                       # [rad] - Angles perçus avec bruit + offset
-            angular_rates=AngularRates3D.from_array(noisy_state.angular_rates)   # [rad/s] - Taux perçus avec bruit
-        )
-    
-    def set_state(self, 
-                  position: Optional[List[float]] = None,
-                  velocity: Optional[List[float]] = None,
-                  angles: Optional[List[float]] = None,
-                  angular_rates: Optional[List[float]] = None) -> None:
+    def set_state(self, position=None, velocity=None, angles=None, quaternion=None):
         """
         Définit l'état du drone
         
         Args:
-            position: Position [x, y, z] en [m]
-            velocity: Vitesse [vx, vy, vz] en [m/s]
-            angles: Angles [roll, pitch, yaw] en [rad]
-            angular_rates: Taux de rotation [p, q, r] en [rad/s]
+            position: Position [x, y, z] en m
+            velocity: Vitesse [vx, vy, vz] en m/s
+            angles: Angles d'Euler [roll, pitch, yaw] en rad
+            quaternion: Quaternion [x, y, z, w]
         """
         if position is not None:
-            self.state.position = np.asarray(position, dtype=np.float64)
+            self.translation = np.array(position, dtype=float)
+        
         if velocity is not None:
-            self.state.velocity = np.asarray(velocity, dtype=np.float64)
-        if angles is not None:
-            self.state.angles = np.asarray(angles, dtype=np.float64)
-        if angular_rates is not None:
-            self.state.angular_rates = np.asarray(angular_rates, dtype=np.float64)
+            self.velocity = np.array(velocity, dtype=float)
+        
+        if quaternion is not None:
+            self.quaternion = np.array(quaternion, dtype=float)
+        elif angles is not None:
+            # Convertir les angles d'Euler en quaternion
+            roll, pitch, yaw = angles
+            self.quaternion = self._euler_to_quaternion(roll, pitch, yaw)
     
-    def get_parameters(self) -> DroneParameters:
+    def _euler_to_quaternion(self, roll, pitch, yaw):
+        """Convertit les angles d'Euler en quaternion"""
+        cy = np.cos(yaw * 0.5)
+        sy = np.sin(yaw * 0.5)
+        cp = np.cos(pitch * 0.5)
+        sp = np.sin(pitch * 0.5)
+        cr = np.cos(roll * 0.5)
+        sr = np.sin(roll * 0.5)
+        
+        w = cr * cp * cy + sr * sp * sy
+        x = sr * cp * cy - cr * sp * sy
+        y = cr * sp * cy + sr * cp * sy
+        z = cr * cp * sy - sr * sp * cy
+        
+        return np.array([x, y, z, w])
+    
+    def _quaternion_to_euler(self, q):
+        """Convertit le quaternion en angles d'Euler"""
+        x, y, z, w = q
+        
+        # Roll (X)
+        sinr_cosp = 2.0 * (w * x + y * z)
+        cosr_cosp = 1.0 - 2.0 * (x * x + y * y)
+        roll = np.arctan2(sinr_cosp, cosr_cosp)
+        
+        # Pitch (Y)
+        sinp = 2.0 * (w * y - z * x)
+        if abs(sinp) >= 1.0:
+            pitch = np.copysign(np.pi / 2.0, sinp)
+        else:
+            pitch = np.arcsin(sinp)
+        
+        # Yaw (Z)
+        siny_cosp = 2.0 * (w * z + x * y)
+        cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+        yaw = np.arctan2(siny_cosp, cosy_cosp)
+        
+        return np.array([roll, pitch, yaw])
+    
+    def step(self, thrust, torques):
         """
-        Retourne les paramètres actuels du drone
+        Fait évoluer le drone d'un pas de temps
+        
+        Args:
+            thrust: Poussée en N
+            torques: Couples [τx, τy, τz] en N⋅m
+        """
+        # Stocker l'état actuel dans l'historique
+        current_state = {
+            'translation': self.translation.copy(),
+            'velocity': self.velocity.copy(),
+            'acceleration': self.acceleration.copy(),
+            'quaternion': self.quaternion.copy(),
+            'angular_velocity': self.angular_velocity.copy(),
+            'angular_acceleration': self.angular_acceleration.copy(),
+            'time': time.time()
+        }
+        
+        self.state_history.append(current_state)
+        if len(self.state_history) > self.max_history_length:
+            self.state_history.pop(0)
+        
+        # Calculer l'accélération linéaire
+        # La poussée est dans la direction Z du drone
+        # On doit la projeter dans le repère monde
+        q = self.quaternion
+        # Matrice de rotation du quaternion
+        R = np.array([
+            [1-2*q[1]**2-2*q[2]**2, 2*(q[0]*q[1]-q[2]*q[3]), 2*(q[0]*q[2]+q[1]*q[3])],
+            [2*(q[0]*q[1]+q[2]*q[3]), 1-2*q[0]**2-2*q[2]**2, 2*(q[1]*q[2]-q[0]*q[3])],
+            [2*(q[0]*q[2]-q[1]*q[3]), 2*(q[1]*q[2]+q[0]*q[3]), 1-2*q[0]**2-2*q[1]**2]
+        ])
+        
+        # Force dans le repère monde
+        force_world = R @ np.array([0, 0, thrust])
+        
+        # Accélération (incluant la gravité)
+        self.acceleration = (force_world / self.mass) - np.array([0, 0, self.g])
+        
+        # Mettre à jour la vitesse et la position
+        self.velocity += self.acceleration * self.dt
+        self.translation += self.velocity * self.dt
+        
+        # Calculer l'accélération angulaire
+        self.angular_acceleration = torques / self.inertia
+        
+        # Mettre à jour la vitesse angulaire
+        self.angular_velocity += self.angular_acceleration * self.dt
+        
+        # Mettre à jour l'orientation (quaternion)
+        # Approximation pour petits pas de temps
+        omega_norm = np.linalg.norm(self.angular_velocity)
+        if omega_norm > 1e-6:
+            omega_unit = self.angular_velocity / omega_norm
+            angle = omega_norm * self.dt
+            
+            # Quaternion de rotation
+            dq = np.array([
+                omega_unit[0] * np.sin(angle/2),
+                omega_unit[1] * np.sin(angle/2),
+                omega_unit[2] * np.sin(angle/2),
+                np.cos(angle/2)
+            ])
+            
+            # Multiplication de quaternions
+            self.quaternion = self._multiply_quaternions(self.quaternion, dq)
+            self.quaternion = self.quaternion / np.linalg.norm(self.quaternion)  # Normaliser
+    
+    def _multiply_quaternions(self, q1, q2):
+        """Multiplie deux quaternions"""
+        x1, y1, z1, w1 = q1
+        x2, y2, z2, w2 = q2
+        
+        x = w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2
+        y = w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2
+        z = w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2
+        w = w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2
+        
+        return np.array([x, y, z, w])
+    
+    def get_state(self):
+        """
+        Retourne l'état réel du drone
         
         Returns:
-            DroneParameters: Paramètres du drone
+            DroneStateT265: État complet du drone
         """
-        return self.params
-    
-    def update_parameters(self, new_params: DroneParameters) -> None:
-        """
-        Met à jour les paramètres du drone
+        # Obtenir les angles d'Euler à partir du quaternion
+        euler_angles = self._quaternion_to_euler(self.quaternion)
         
-        Args:
-            new_params: Nouveaux paramètres
-        """
-        self.params = new_params
-        self._inertia_vector = np.array([
-            self.params.inertia_roll,
-            self.params.inertia_pitch,
-            self.params.inertia_yaw
-        ], dtype=np.float64)
-    
-    def set_angle_offset(self, roll_offset: float = 0.0, pitch_offset: float = 0.0, yaw_offset: float = 0.0) -> None:
-        """
-        Définit l'offset des capteurs d'angles (simulation d'incertitude de position initiale)
+        # Créer l'état avec les nouvelles structures
+        state = DroneStateT265(
+            translation=Translation3D.from_array(self.translation),
+            velocity=LinearVelocity3D.from_array(self.velocity),
+            acceleration=LinearAcceleration3D.from_array(self.acceleration),
+            angular_velocity=AngularVelocity3D.from_array(self.angular_velocity),
+            angular_acceleration=AngularAcceleration3D.from_array(self.angular_acceleration),
+            rotation=QuaternionXYZW.from_array(self.quaternion)
+        )
         
-        Args:
-            roll_offset: Offset du roll en [rad]
-            pitch_offset: Offset du pitch en [rad]
-            yaw_offset: Offset du yaw en [rad]
-        """
-        self.params.angle_offset = np.array([roll_offset, pitch_offset, yaw_offset], dtype=np.float64)
+        return state
     
-    def set_measurement_parameters(self, 
-                                  position_noise_std: float = 0.0,
-                                  velocity_noise_std: float = 0.0,
-                                  angle_noise_std: float = 0.0,
-                                  angular_rate_noise_std: float = 0.0,
-                                  measurement_latency: float = 0.0) -> None:
+    def get_perceived_state(self):
         """
-        Configure les paramètres de mesure (bruit et latence)
-        
-        Args:
-            position_noise_std: Écart-type du bruit de position [m]
-            velocity_noise_std: Écart-type du bruit de vitesse [m/s]
-            angle_noise_std: Écart-type du bruit d'angle [rad]
-            angular_rate_noise_std: Écart-type du bruit de taux de rotation [rad/s]
-            measurement_latency: Latence de mesure [s]
-        """
-        self.params.position_noise_std = position_noise_std
-        self.params.velocity_noise_std = velocity_noise_std
-        self.params.angle_noise_std = angle_noise_std
-        self.params.angular_rate_noise_std = angular_rate_noise_std
-        self.params.measurement_latency = measurement_latency
-    
-    def get_angle_offset(self) -> NDArray[np.float64]:
-        """
-        Retourne l'offset actuel des capteurs d'angles
+        Retourne l'état perçu par les capteurs (avec bruit et latence)
         
         Returns:
-            NDArray[np.float64]: Offset [roll, pitch, yaw] en [rad]
+            DroneStateT265: État perçu par les capteurs
         """
-        return self.params.angle_offset.copy()
+        # Utiliser l'état réel comme base
+        real_state = self.get_state()
+        
+        # Appliquer la latence des capteurs
+        if self.enable_sensor_latency and len(self.state_history) > 0:
+            # Prendre l'état d'il y a sensor_latency secondes
+            target_time = time.time() - self.sensor_latency
+            closest_state = None
+            min_time_diff = float('inf')
+            
+            for state in self.state_history:
+                time_diff = abs(state['time'] - target_time)
+                if time_diff < min_time_diff:
+                    min_time_diff = time_diff
+                    closest_state = state
+            
+            if closest_state is not None:
+                # Utiliser l'état historique le plus proche
+                real_state = DroneStateT265(
+                    translation=Translation3D.from_array(closest_state['translation']),
+                    velocity=LinearVelocity3D.from_array(closest_state['velocity']),
+                    acceleration=LinearAcceleration3D.from_array(closest_state['acceleration']),
+                    angular_velocity=AngularVelocity3D.from_array(closest_state['angular_velocity']),
+                    angular_acceleration=AngularAcceleration3D.from_array(closest_state['angular_acceleration']),
+                    rotation=QuaternionXYZW.from_array(closest_state['quaternion'])
+                )
+        
+        # Appliquer le bruit des capteurs
+        if self.enable_sensor_noise:
+            # Générer de nouveaux niveaux de bruit
+            self.current_noise_levels = {
+                'position': np.random.normal(0, self.position_noise_std),
+                'velocity': np.random.normal(0, self.velocity_noise_std),
+                'acceleration': np.random.normal(0, self.acceleration_noise_std),
+                'angular': np.random.normal(0, self.angular_noise_std),
+                'angular_velocity': np.random.normal(0, self.angular_velocity_noise_std)
+            }
+            
+            # Appliquer le bruit
+            noisy_translation = real_state.translation.to_array() + np.random.normal(0, self.position_noise_std, 3)
+            noisy_velocity = real_state.velocity.to_array() + np.random.normal(0, self.velocity_noise_std, 3)
+            noisy_acceleration = real_state.acceleration.to_array() + np.random.normal(0, self.acceleration_noise_std, 3)
+            noisy_angular_velocity = real_state.angular_velocity.to_array() + np.random.normal(0, self.angular_velocity_noise_std, 3)
+            
+            # Bruit sur le quaternion (plus subtil pour éviter l'invalidité)
+            quat_noise = np.random.normal(0, self.angular_noise_std, 3)
+            noisy_quaternion = real_state.rotation.to_array()[:3] + quat_noise
+            noisy_quaternion = np.append(noisy_quaternion, real_state.rotation.to_array()[3])  # Garder w
+            noisy_quaternion = noisy_quaternion / np.linalg.norm(noisy_quaternion)  # Normaliser
+            
+            # Créer l'état bruité
+            perceived_state = DroneStateT265(
+                translation=Translation3D.from_array(noisy_translation),
+                velocity=LinearVelocity3D.from_array(noisy_velocity),
+                acceleration=LinearAcceleration3D.from_array(noisy_acceleration),
+                angular_velocity=AngularVelocity3D.from_array(noisy_angular_velocity),
+                angular_acceleration=real_state.angular_acceleration,  # Pas de bruit sur l'accélération angulaire
+                rotation=QuaternionXYZW.from_array(noisy_quaternion)
+            )
+            
+            return perceived_state
+        
+        return real_state
     
-    def get_measurement_time(self) -> float:
+    def get_measurement_time(self):
         """
         Retourne le temps de la dernière mesure
         
         Returns:
-            float: Temps de la mesure en [s]
+            float: Temps de la dernière mesure en secondes
         """
-        current_measurement_time = self._current_time - self.params.measurement_latency
-        return current_measurement_time
+        return self.last_measurement_time
     
-    def get_noise_levels(self) -> Dict[str, float]:
+    def get_noise_levels(self):
         """
-        Retourne les niveaux de bruit actuels
+        Retourne les niveaux de bruit actuels des capteurs
         
         Returns:
-            Dict[str, float]: Niveaux de bruit appliqués
+            dict: Niveaux de bruit actuels
         """
-        return {
-            'position_std': self.params.position_noise_std,
-            'velocity_std': self.params.velocity_noise_std,
-            'angle_std': self.params.angle_noise_std,
-            'angular_rate_std': self.params.angular_rate_noise_std
-        }
-    
-    @property
-    def position(self) -> NDArray[np.float64]:
-        """Position actuelle [m]"""
-        return self.state.position
-    
-    @position.setter
-    def position(self, value: NDArray[np.float64]) -> None:
-        """Définit la position [m]"""
-        self.state.position = np.asarray(value, dtype=np.float64)
-    
-    @property
-    def velocity(self) -> NDArray[np.float64]:
-        """Vitesse actuelle [m/s]"""
-        return self.state.velocity
-    
-    @velocity.setter
-    def velocity(self, value: NDArray[np.float64]) -> None:
-        """Définit la vitesse [m/s]"""
-        self.state.velocity = np.asarray(value, dtype=np.float64)
-    
-    @property
-    def angles(self) -> NDArray[np.float64]:
-        """Angles actuels [rad]"""
-        return self.state.angles
-    
-    @property
-    def mass(self) -> float:
-        """Masse du drone [kg]"""
-        return self.params.mass
-    
-    @property
-    def g(self) -> float:
-        """Accélération gravitationnelle [m/s²]"""
-        return self.params.gravity
-    
-    @property
-    def command_latency(self) -> float:
-        """Latence de commande actuelle [s]"""
-        return self.params.command_latency
-    
-    @property
-    def current_time(self) -> float:
-        """Temps de simulation actuel [s]"""
-        return self._current_time
-    
-    @property
-    def pending_commands(self) -> int:
-        """Nombre de commandes en attente dans le buffer"""
-        return len(self._command_buffer)
-    
-    @property
-    def pending_measurements(self) -> int:
-        """Nombre de mesures en attente dans le buffer"""
-        return len(self._measurement_buffer)
-    
-    @property
-    def measurement_latency(self) -> float:
-        """Latence de mesure actuelle [s]"""
-        return self.params.measurement_latency
-    
-    @property
-    def dt(self) -> float:
-        """Pas de temps de simulation [s]"""
-        return self.params.dt
-    
-    @property
-    def angular_rates(self) -> NDArray[np.float64]:
-        """Taux de rotation actuels [rad/s]"""
-        return self.state.angular_rates
-    
-    def _rotation_matrix(self) -> NDArray[np.float64]:
-        """
-        Alias pour maintenir la compatibilité avec les tests
-        """
-        return self._compute_rotation_matrix()
+        return self.current_noise_levels.copy()

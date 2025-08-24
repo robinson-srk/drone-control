@@ -70,9 +70,9 @@ def test_waypoint_stability():
         )
         
         # Vérifier la stabilité avant d'appliquer
-        position = state['position']
-        velocity = state['velocity']
-        angles_current = state['angles']
+        position = state.position.to_array()
+        velocity = state.velocity.to_array()
+        angles_current = state.angles.to_array()
         
         # Détecter la divergence
         if np.any(np.abs(position) > 100) or np.any(np.abs(velocity) > 50) or np.any(np.abs(angles_current) > np.pi):
@@ -238,8 +238,8 @@ def test_improved_controller():
         state = drone.get_state()
         
         # Calcul manuel des commandes avec gains conservateurs
-        pos_error = current_waypoint - state['position']
-        vel_error = -state['velocity']  # Vitesse cible = 0
+        pos_error = current_waypoint - state.position.to_array()
+        vel_error = -state.velocity.to_array()  # Vitesse cible = 0
         
         # Contrôle de position
         acc_x_desired = pos_x_controller.update(pos_error[0], dt=drone.dt)
@@ -257,8 +257,8 @@ def test_improved_controller():
         yaw_desired = 0.0
         
         # Contrôle d'attitude
-        angle_error = np.array([roll_desired, pitch_desired, yaw_desired]) - state['angles']
-        angular_rate_error = -state['angular_rates']
+        angle_error = np.array([roll_desired, pitch_desired, yaw_desired]) - state.angles.to_array()
+        angular_rate_error = -state.angular_rates.to_array()
         
         roll_torque = roll_controller.update(angle_error[0], dt=drone.dt)
         pitch_torque = pitch_controller.update(angle_error[1], dt=drone.dt)
@@ -280,11 +280,11 @@ def test_improved_controller():
         
         # Enregistrer
         times.append(sim_time)
-        positions.append(state['position'].copy())
-        errors.append(np.linalg.norm(state['position'] - current_waypoint))
+        positions.append(state.position.to_array().copy())
+        errors.append(np.linalg.norm(state.position.to_array() - current_waypoint))
         
         # Vérifier la divergence
-        if np.any(np.abs(state['position']) > 50):
+        if np.any(np.abs(state.position.to_array()) > 50):
             print(f"   ⚠️ Divergence détectée à t={sim_time:.2f}s")
             break
     

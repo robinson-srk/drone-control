@@ -77,6 +77,84 @@ class DroneState:
         )
 
 
+@dataclass
+class Position3D:
+    """Position 3D en mètres"""
+    x: float = 0.0  # [m] - Position X
+    y: float = 0.0  # [m] - Position Y
+    z: float = 0.0  # [m] - Position Z
+    
+    def to_array(self) -> NDArray[np.float64]:
+        """Convertit en array numpy"""
+        return np.array([self.x, self.y, self.z], dtype=np.float64)
+    
+    @classmethod
+    def from_array(cls, arr: NDArray[np.float64]) -> 'Position3D':
+        """Crée depuis un array numpy"""
+        return cls(x=arr[0], y=arr[1], z=arr[2])
+
+@dataclass
+class Velocity3D:
+    """Vitesse 3D en mètres par seconde"""
+    vx: float = 0.0  # [m/s] - Vitesse X
+    vy: float = 0.0  # [m/s] - Vitesse Y
+    vz: float = 0.0  # [m/s] - Vitesse Z
+    
+    def to_array(self) -> NDArray[np.float64]:
+        """Convertit en array numpy"""
+        return np.array([self.vx, self.vy, self.vz], dtype=np.float64)
+    
+    @classmethod
+    def from_array(cls, arr: NDArray[np.float64]) -> 'Velocity3D':
+        """Crée depuis un array numpy"""
+        return cls(vx=arr[0], vy=arr[1], vz=arr[2])
+
+@dataclass
+class Angles3D:
+    """Angles 3D en radians"""
+    roll: float = 0.0   # [rad] - Angle de roll
+    pitch: float = 0.0  # [rad] - Angle de pitch
+    yaw: float = 0.0    # [rad] - Angle de yaw
+    
+    def to_array(self) -> NDArray[np.float64]:
+        """Convertit en array numpy"""
+        return np.array([self.roll, self.pitch, self.yaw], dtype=np.float64)
+    
+    @classmethod
+    def from_array(cls, arr: NDArray[np.float64]) -> 'Angles3D':
+        """Crée depuis un array numpy"""
+        return cls(roll=arr[0], pitch=arr[1], yaw=arr[2])
+
+@dataclass
+class AngularRates3D:
+    """Taux de rotation 3D en radians par seconde"""
+    p: float = 0.0  # [rad/s] - Taux de rotation roll
+    q: float = 0.0  # [rad/s] - Taux de rotation pitch
+    r: float = 0.0  # [rad/s] - Taux de rotation yaw
+    
+    def to_array(self) -> NDArray[np.float64]:
+        """Convertit en array numpy"""
+        return np.array([self.p, self.q, self.r], dtype=np.float64)
+    
+    @classmethod
+    def from_array(cls, arr: NDArray[np.float64]) -> 'AngularRates3D':
+        """Crée depuis un array numpy"""
+        return cls(p=arr[0], q=arr[1], r=arr[2])
+
+@dataclass
+class DroneStateReturn:
+    """
+    État retourné par get_state() avec unités spécifiées
+    """
+    position: Position3D = field(default_factory=Position3D)      # [m] - Position [x, y, z]
+    velocity: Velocity3D = field(default_factory=Velocity3D)      # [m/s] - Vitesse [vx, vy, vz]
+    angles: Angles3D = field(default_factory=Angles3D)            # [rad] - Angles [roll, pitch, yaw]
+    angular_rates: AngularRates3D = field(default_factory=AngularRates3D) # [rad/s] - Taux de rotation [p, q, r]
+
+
+
+
+
 class DroneModel:
     """
     Modèle physique amélioré d'un drone quadricoptère
@@ -334,27 +412,26 @@ class DroneModel:
         
         return noisy_state
     
-    def get_state(self) -> Dict[str, NDArray[np.float64]]:
+    def get_state(self) -> DroneStateReturn:
         """
         Retourne l'état RÉEL du drone (sans bruit ni latence)
         
         Returns:
-            Dict[str, NDArray[np.float64]]: État réel du drone
+            DroneStateReturn: État réel du drone
         """
-        return {
-            'position': self.state.position.copy(),           # [m] - Position [x, y, z]
-            'velocity': self.state.velocity.copy(),           # [m/s] - Vitesse [vx, vy, vz]
-            'angles': self.state.angles.copy(),               # [rad] - Angles [roll, pitch, yaw]
-            'angular_rates': self.state.angular_rates.copy(), # [rad/s] - Taux de rotation [p, q, r]
-            'rotation_matrix': self._compute_rotation_matrix() # [-] - Matrice de rotation 3x3
-        }
+        return DroneStateReturn(
+            position=Position3D.from_array(self.state.position),           # [m] - Position [x, y, z]
+            velocity=Velocity3D.from_array(self.state.velocity),           # [m/s] - Vitesse [vx, vy, vz]
+            angles=Angles3D.from_array(self.state.angles),                 # [rad] - Angles [roll, pitch, yaw]
+            angular_rates=AngularRates3D.from_array(self.state.angular_rates) # [rad/s] - Taux de rotation [p, q, r]
+        )
     
-    def get_perceived_state(self) -> Dict[str, NDArray[np.float64]]:
+    def get_perceived_state(self) -> DroneStateReturn:
         """
         Retourne l'état PERÇU par l'extérieur (avec bruit et latence de mesure)
         
         Returns:
-            Dict[str, NDArray[np.float64]]: État perçu avec bruit et latence
+            DroneStateReturn: État perçu avec bruit et latence
         """
         # RÉCUPÉRER LA MESURE LA PLUS RÉCENTE DISPONIBLE
         current_measurement_time = self._current_time - self.params.measurement_latency
@@ -379,22 +456,13 @@ class DroneModel:
         # APPLIQUER L'OFFSET DES CAPTEURS AUX ANGLES
         angles_with_offset = noisy_state.angles + self.params.angle_offset
         
-        # RETOURNER L'ÉTAT PERÇU
-        return {
-            'position': noisy_state.position,                 # [m] - Position perçue avec bruit
-            'velocity': noisy_state.velocity,                 # [m/s] - Vitesse perçue avec bruit
-            'angles': angles_with_offset,                     # [rad] - Angles perçus avec bruit + offset
-            'angular_rates': noisy_state.angular_rates,       # [rad/s] - Taux perçus avec bruit
-            'rotation_matrix': self._compute_rotation_matrix_from_angles(angles_with_offset), # [-] - Matrice calculée avec offset
-            'measurement_time': current_measurement_time,     # [s] - Temps de la mesure
-            'noise_levels': {                                # [-] - Niveaux de bruit appliqués
-                'position_std': self.params.position_noise_std,
-                'velocity_std': self.params.velocity_noise_std,
-                'angle_std': self.params.angle_noise_std,
-                'angular_rate_std': self.params.angular_rate_noise_std
-            },
-            'angle_offset': self.params.angle_offset.copy()   # [rad] - Offset appliqué aux angles
-        }
+        # RETOURNER L'ÉTAT PERÇU (même structure que get_state)
+        return DroneStateReturn(
+            position=Position3D.from_array(noisy_state.position),                 # [m] - Position perçue avec bruit
+            velocity=Velocity3D.from_array(noisy_state.velocity),                 # [m/s] - Vitesse perçue avec bruit
+            angles=Angles3D.from_array(angles_with_offset),                       # [rad] - Angles perçus avec bruit + offset
+            angular_rates=AngularRates3D.from_array(noisy_state.angular_rates)   # [rad/s] - Taux perçus avec bruit
+        )
     
     def set_state(self, 
                   position: Optional[List[float]] = None,
@@ -483,6 +551,30 @@ class DroneModel:
             NDArray[np.float64]: Offset [roll, pitch, yaw] en [rad]
         """
         return self.params.angle_offset.copy()
+    
+    def get_measurement_time(self) -> float:
+        """
+        Retourne le temps de la dernière mesure
+        
+        Returns:
+            float: Temps de la mesure en [s]
+        """
+        current_measurement_time = self._current_time - self.params.measurement_latency
+        return current_measurement_time
+    
+    def get_noise_levels(self) -> Dict[str, float]:
+        """
+        Retourne les niveaux de bruit actuels
+        
+        Returns:
+            Dict[str, float]: Niveaux de bruit appliqués
+        """
+        return {
+            'position_std': self.params.position_noise_std,
+            'velocity_std': self.params.velocity_noise_std,
+            'angle_std': self.params.angle_noise_std,
+            'angular_rate_std': self.params.angular_rate_noise_std
+        }
     
     @property
     def position(self) -> NDArray[np.float64]:

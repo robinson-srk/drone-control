@@ -327,8 +327,8 @@ def simulate_movement(drone, controller, target, duration=10.0):
         
         # Enregistrer les données
         times.append(time)
-        positions.append(state['position'].copy())
-        errors.append(np.linalg.norm(state['position'] - target))
+        positions.append(state.position.to_array().copy())
+        errors.append(np.linalg.norm(state.position.to_array() - target))
     
     return np.array(times), np.array(positions), np.array(errors)
 

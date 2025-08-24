@@ -5,27 +5,20 @@ Contrôleurs PID pour le drone
 
 import numpy as np
 from src.core.controllers import DroneController
-from src.utils.filters import (
-    FilterParameters, 
-    AdaptiveLowPassFilter, 
-    MultiDimensionalFilter
-)
 
 
 class DroneControllerRobust(DroneController):
     """
     Contrôleur robuste qui peut estimer et compenser les offsets de capteurs
-    et filtrer automatiquement les mesures bruitées
     """
     
-    def __init__(self, mass=1.0, enable_offset_estimation=True, enable_filtering=True):
+    def __init__(self, mass=1.0, enable_offset_estimation=True):
         """
         Initialise le contrôleur robuste
         
         Args:
             mass: Masse du drone en kg
             enable_offset_estimation: Active l'estimation d'offset
-            enable_filtering: Active le filtrage adaptatif des mesures
         """
         super().__init__(mass)
         
@@ -39,62 +32,26 @@ class DroneControllerRobust(DroneController):
         self.offset_history = []
         self.max_offset_history = 100
         
-        # Filtres adaptatifs pour les mesures bruitées
-        self.enable_filtering = enable_filtering
-        if self.enable_filtering:
-            self._setup_adaptive_filters()
-        
         # Contrôleurs adaptatifs avec gains plus robustes
         self._setup_robust_controllers()
-    
-    def _setup_adaptive_filters(self):
-        """Configure les filtres adaptatifs pour chaque type de mesure"""
-        # Paramètres des filtres plus robustes pour le bruit
-        filter_params = FilterParameters(
-            initial_noise_estimate=0.2,      # Estimation initiale plus élevée
-            adaptive_gain=0.05,              # Adaptation plus lente pour la stabilité
-            min_filter_gain=0.05,            # Filtre plus lourd (plus robuste)
-            max_filter_gain=0.8               # Limite supérieure plus basse
-        )
-        
-        # Filtres pour chaque type de mesure
-        self.position_filter = MultiDimensionalFilter(
-            AdaptiveLowPassFilter, filter_params, 3
-        )
-        self.velocity_filter = MultiDimensionalFilter(
-            AdaptiveLowPassFilter, filter_params, 3
-        )
-        self.angle_filter = MultiDimensionalFilter(
-            AdaptiveLowPassFilter, filter_params, 3
-        )
-        self.angular_rate_filter = MultiDimensionalFilter(
-            AdaptiveLowPassFilter, filter_params, 3
-        )
     
     def _setup_robust_controllers(self):
         """Configure les contrôleurs avec des gains plus robustes"""
         # Contrôleurs de position plus robustes (gains réduits pour la stabilité)
-        self.pos_x_controller.kp *= 0.6  # Plus conservateur
-        self.pos_y_controller.kp *= 0.6  # Plus conservateur
-        self.pos_z_controller.kp *= 0.7  # Plus conservateur
+        self.pos_x_controller.kp *= 0.8
+        self.pos_y_controller.kp *= 0.8
+        self.pos_z_controller.kp *= 0.9
         
         # Contrôleurs d'attitude plus robustes
-        self.roll_controller.kp *= 1.0   # Gain normal
-        self.pitch_controller.kp *= 1.0  # Gain normal
-        self.yaw_controller.kp *= 1.0    # Gain normal
+        self.roll_controller.kp *= 1.2
+        self.pitch_controller.kp *= 1.2
+        self.yaw_controller.kp *= 1.1
     
     def reset(self):
         """Remet à zéro tous les contrôleurs et l'estimation d'offset"""
         super().reset()
         self.estimated_angle_offset = np.zeros(3)
         self.offset_history.clear()
-        
-        # Remettre à zéro les filtres si activés
-        if self.enable_filtering:
-            self.position_filter.reset()
-            self.velocity_filter.reset()
-            self.angle_filter.reset()
-            self.angular_rate_filter.reset()
     
     def estimate_angle_offset(self, perceived_angles, real_angles, dt):
         """
@@ -134,92 +91,76 @@ class DroneControllerRobust(DroneController):
         if len(self.offset_history) > self.max_offset_history:
             self.offset_history.pop(0)
     
-    def _filter_measurements(self, state, dt):
-        """
-        Filtre les mesures bruitées avec les filtres adaptatifs
-        
-        Args:
-            state: État brut du drone
-            dt: Pas de temps
-            
-        Returns:
-            dict: État filtré
-        """
-        if not self.enable_filtering:
-            return state
-        
-        # Filtrer chaque type de mesure
-        filtered_position = self.position_filter.filter_measurement(
-            state['position'], dt
-        )
-        filtered_velocity = self.velocity_filter.filter_measurement(
-            state['velocity'], dt
-        )
-        filtered_angles = self.angle_filter.filter_measurement(
-            state['angles'], dt
-        )
-        filtered_angular_rates = self.angular_rate_filter.filter_measurement(
-            state['angular_rates'], dt
-        )
-        
-        # Retourner l'état filtré
-        filtered_state = state.copy()
-        filtered_state['position'] = filtered_position
-        filtered_state['velocity'] = filtered_velocity
-        filtered_state['angles'] = filtered_angles
-        filtered_state['angular_rates'] = filtered_angular_rates
-        
-        # Recalculer la matrice de rotation avec les angles filtrés
-        if 'rotation_matrix' in state:
-            from src.core.drone_model import DroneModel
-            drone_temp = DroneModel()
-            filtered_state['rotation_matrix'] = drone_temp._compute_rotation_matrix_from_angles(filtered_angles)
-        
-        return filtered_state
-    
-    def get_noise_estimates(self):
-        """
-        Retourne les estimations de bruit pour chaque type de mesure
-        
-        Returns:
-            dict: Estimations de bruit par type de mesure
-        """
-        if not self.enable_filtering:
-            return {}
-        
-        return {
-            'position': self.position_filter.get_noise_levels(),
-            'velocity': self.velocity_filter.get_noise_levels(),
-            'angles': self.angle_filter.get_noise_levels(),
-            'angular_rates': self.angular_rate_filter.get_noise_levels()
-        }
-    
     def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
         """
-        Calcule les commandes de contrôle avec compensation d'offset et filtrage adaptatif
+        Calcule les commandes de contrôle avec compensation d'offset
         
         Args:
-            current_state: État actuel du drone
+            current_state: État actuel du drone (avec offset)
             target_position: Position cible [x, y, z]
-            target_yaw: Yaw cible (optionnel)
+            target_yaw: Yaw cible en radians
             dt: Pas de temps
             
         Returns:
-            tuple: (thrust, torques)
+            tuple: (thrust, torques) où torques = [τx, τy, τz]
         """
-        # Filtrer les mesures bruitées si le filtrage est activé
-        if self.enable_filtering:
-            filtered_state = self._filter_measurements(current_state, dt)
+        # Extraire les données de l'état (handle both dict and dataclass)
+        if hasattr(current_state, 'position'):
+            # New dataclass structure
+            if hasattr(current_state.position, 'to_array'):
+                pos = current_state.position.to_array()
+                vel = current_state.velocity.to_array()
+                perceived_angles = current_state.angles.to_array()
+            else:
+                pos = current_state.position
+                vel = current_state.velocity
+                perceived_angles = current_state.angles
         else:
-            filtered_state = current_state
+            pos = current_state['position']
+            vel = current_state['velocity']
+            perceived_angles = current_state['angles']
         
-        # Appliquer la compensation d'offset aux angles filtrés
-        if self.enable_offset_estimation:
-            compensated_angles = filtered_state['angles'] - self.estimated_angle_offset
-            filtered_state['angles'] = compensated_angles
+        # Compenser l'offset estimé pour obtenir les angles "réels"
+        compensated_angles = perceived_angles - self.estimated_angle_offset
         
-        # Utiliser la méthode parent avec l'état filtré et compensé
-        return super().compute_control(filtered_state, target_position, target_yaw, dt)
+        # Erreurs de position
+        pos_error = target_position - pos
+        
+        # Boucle de position → vitesse désirée
+        vel_x_desired = self.pos_x_controller.update(pos_error[0], dt)
+        vel_y_desired = self.pos_y_controller.update(pos_error[1], dt)
+        vel_z_desired = self.pos_z_controller.update(pos_error[2], dt)
+        
+        # Erreurs de vitesse
+        vel_error = np.array([vel_x_desired, vel_y_desired, vel_z_desired]) - vel
+        
+        # Boucle de vitesse → accélération désirée
+        acc_x_desired = self.vel_x_controller.update(vel_error[0], dt)
+        acc_y_desired = self.vel_y_controller.update(vel_error[1], dt)
+        acc_z_desired = self.vel_z_controller.update(vel_error[2], dt)
+        
+        # Conversion accélération → angles et poussée
+        thrust = self.mass * (self.g + acc_z_desired)
+        thrust = np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g)
+        
+        # Angles désirés (limités pour la stabilité)
+        roll_desired = np.clip(acc_y_desired / self.g, -0.25, 0.25)
+        pitch_desired = np.clip(-acc_x_desired / self.g, -0.25, 0.25)
+        
+        # Erreurs d'attitude (utiliser les angles compensés)
+        roll_error = roll_desired - compensated_angles[0]
+        pitch_error = pitch_desired - compensated_angles[1]
+        yaw_error = target_yaw - compensated_angles[2]
+        
+        # Normaliser l'erreur de yaw entre -π et π
+        yaw_error = np.arctan2(np.sin(yaw_error), np.cos(yaw_error))
+        
+        # Couples désirés
+        torque_x = self.roll_controller.update(roll_error, dt)
+        torque_y = self.pitch_controller.update(pitch_error, dt)
+        torque_z = self.yaw_controller.update(yaw_error, dt)
+        
+        return thrust, np.array([torque_x, torque_y, torque_z])
     
     def _calculate_offset_effect(self, perceived_angles, estimated_offset):
         """

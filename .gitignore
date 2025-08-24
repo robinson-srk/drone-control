@@ -128,6 +128,9 @@ dmypy.json
 *.swp
 *.swo
 
+# History files
+.history/
+
 # OS
 .DS_Store
 Thumbs.db

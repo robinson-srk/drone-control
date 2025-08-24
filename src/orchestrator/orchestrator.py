@@ -9,7 +9,7 @@ from typing import Optional, Dict, Any
 import numpy as np
 
 from ..core.drone_model import DroneModel, DroneParameters
-from ..core.controllers import DroneController
+from ..core.controllers_robust_offsets import DroneControllerRobust
 from ..interfaces.drone_interface import DroneInterface, DroneCommands
 from ..interfaces.sensor_interface import SensorInterface, DroneSensors
 
@@ -48,7 +48,7 @@ class DroneOrchestrator:
         
         # Modèle et contrôleur
         self.drone_model = DroneModel()
-        self.controller = DroneController()
+        self.controller = DroneControllerRobust()
         
         # État du système
         self.is_running = False

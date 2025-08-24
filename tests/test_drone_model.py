@@ -26,9 +26,9 @@ def test_initialization():
     
     # Vérifier l'état initial
     state = drone.get_state()
-    assert np.allclose(state['position'], [0, 0, 0]), "Position initiale incorrecte"
-    assert np.allclose(state['velocity'], [0, 0, 0]), "Vitesse initiale incorrecte"
-    assert np.allclose(state['angles'], [0, 0, 0]), "Angles initiaux incorrects"
+    assert np.allclose(state.position.to_array(), [0, 0, 0]), "Position initiale incorrecte"
+    assert np.allclose(state.velocity.to_array(), [0, 0, 0]), "Vitesse initiale incorrecte"
+    assert np.allclose(state.angles.to_array(), [0, 0, 0]), "Angles initiaux incorrects"
     
     print("✅ Test d'initialisation réussi")
 

@@ -140,9 +140,21 @@ class DroneController:
         Returns:
             tuple: (thrust, torques) où torques = [τx, τy, τz]
         """
-        pos = current_state['position']
-        vel = current_state['velocity']
-        angles = current_state['angles']
+        # Handle both dict and dataclass for backward compatibility
+        if hasattr(current_state, 'position'):
+            # New dataclass structure
+            if hasattr(current_state.position, 'to_array'):
+                pos = current_state.position.to_array()
+                vel = current_state.velocity.to_array()
+                angles = current_state.angles.to_array()
+            else:
+                pos = current_state.position
+                vel = current_state.velocity
+                angles = current_state.angles
+        else:
+            pos = current_state['position']
+            vel = current_state['velocity']
+            angles = current_state['angles']
         
         # Erreurs de position
         pos_error = target_position - pos

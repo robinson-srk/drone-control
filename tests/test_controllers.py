@@ -9,7 +9,8 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
 import matplotlib.pyplot as plt
-from src.core.controllers import PIDController, DroneController
+from src.core.controllers_robust_offsets import DroneControllerRobust
+from src.core.controllers import PIDController
 from src.core.drone_model import DroneModel
 
 
@@ -101,7 +102,7 @@ def test_drone_controller_initialization():
     """Test l'initialisation du contrôleur de drone"""
     print("🧪 Test : Initialisation du contrôleur de drone")
     
-    controller = DroneController(mass=2.0)
+    controller = DroneControllerRobust(mass=2.0)
     
     # Vérifier les paramètres
     assert controller.mass == 2.0, f"Masse incorrecte: {controller.mass}"
@@ -126,7 +127,7 @@ def test_hover_control():
     
     # Drone et contrôleur
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol
@@ -139,7 +140,7 @@ def test_hover_control():
     
     for step in range(1000):  # 10 secondes pour vérifier la stabilité
         state = drone.get_state()
-        positions.append(state['position'].copy())
+        positions.append(state.position.to_array().copy())
         
         # Calculer les commandes
         thrust, torques = controller.compute_control(state, target, dt=drone.dt)
@@ -149,7 +150,7 @@ def test_hover_control():
         drone.step(thrust, torques)
         
         # Calculer l'erreur
-        error = np.linalg.norm(state['position'] - target)
+        error = np.linalg.norm(state.position.to_array() - target)
         errors.append(error)
     
     # Analyse avec NOUVEAUX CRITÈRES
@@ -211,7 +212,7 @@ def test_controller_limits():
     print("🧪 Test : Limitations du contrôleur")
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Test avec cible très éloignée
     distant_target = np.array([100, 100, 100])
@@ -240,7 +241,7 @@ def test_controller_response_characteristics():
     print("🧪 Test : Caractéristiques de réponse du contrôleur")
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Test 1: Réponse à différentes amplitudes
     amplitudes = [0.5, 1.0, 2.0, 5.0]
@@ -263,8 +264,8 @@ def test_controller_response_characteristics():
             
             # Enregistrement
             times.append(time)
-            positions.append(state['position'].copy())
-            errors.append(np.linalg.norm(state['position'] - target))
+            positions.append(state.position.to_array().copy())
+            errors.append(np.linalg.norm(state.position.to_array() - target))
             
             # Arrêt si stable
             if len(errors) > 100 and np.std(errors[-50:]) < 0.01:
@@ -300,7 +301,7 @@ def test_controller_robustness():
     print("🧪 Test : Robustesse du contrôleur")
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Cible fixe
     target = np.array([2.0, 1.0, 1.5])
@@ -329,8 +330,8 @@ def test_controller_robustness():
         
         # Enregistrement
         times.append(time)
-        positions.append(state['position'].copy())
-        errors.append(np.linalg.norm(state['position'] - target))
+        positions.append(state.position.to_array().copy())
+        errors.append(np.linalg.norm(state.position.to_array() - target))
     
     # Analyse de robustesse
     times = np.array(times)
@@ -370,7 +371,7 @@ def test_controller_waypoint_mission():
     print("🧪 Test : Mission waypoint réaliste")
     
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Mission waypoint simple mais réaliste
     waypoints = [
@@ -410,9 +411,9 @@ def test_controller_waypoint_mission():
         
         # Enregistrement
         times.append(time)
-        positions.append(state['position'].copy())
+        positions.append(state.position.to_array().copy())
         targets.append(np.array(current_waypoint))
-        errors.append(np.linalg.norm(state['position'] - current_waypoint))
+        errors.append(np.linalg.norm(state.position.to_array() - current_waypoint))
         
         # Erreur par waypoint
         if len(waypoint_errors) <= current_waypoint_idx:
@@ -490,7 +491,7 @@ def test_controller_gain_sensitivity():
             state = drone.get_state()
             
             # Commande simplifiée
-            pos_error = target - state['position']
+            pos_error = target - state.position.to_array()
             acc_desired = pos_x_controller.update(pos_error[0], dt=drone.dt)
             
             # Simulation simplifiée
@@ -499,7 +500,7 @@ def test_controller_gain_sensitivity():
             
             # Enregistrement
             times.append(time)
-            errors.append(np.linalg.norm(state['position'] - target))
+            errors.append(np.linalg.norm(state.position.to_array() - target))
             
             # Arrêt si stable
             if len(errors) > 100 and np.std(errors[-50:]) < 0.01:
@@ -537,7 +538,7 @@ def visualize_controller_performance():
     
     # Test 1: Réponse en position
     drone1 = DroneModel(mass=1.0, dt=0.01)
-    controller1 = DroneController(mass=1.0)
+    controller1 = DroneControllerRobust(mass=1.0)
     
     target_pos = np.array([2, 1, 3])
     
@@ -551,7 +552,7 @@ def visualize_controller_performance():
         times.append(time)
         
         state = drone1.get_state()
-        positions.append(state['position'].copy())
+        positions.append(state.position.to_array().copy())
         targets_pos.append(target_pos.copy())
         
         thrust, torques = controller1.compute_control(state, target_pos, dt=drone1.dt)
@@ -564,7 +565,7 @@ def visualize_controller_performance():
     
     # Test 2: Suivi de trajectoire sinusoïdale
     drone2 = DroneModel(mass=1.0, dt=0.01)
-    controller2 = DroneController(mass=1.0)
+    controller2 = DroneControllerRobust(mass=1.0)
     
     positions_traj = []
     targets_traj = []
@@ -580,7 +581,7 @@ def visualize_controller_performance():
         ])
         
         state = drone2.get_state()
-        positions_traj.append(state['position'].copy())
+        positions_traj.append(state.position.to_array().copy())
         targets_traj.append(target_traj.copy())
         
         thrust, torques = controller2.compute_control(state, target_traj, dt=drone2.dt)
@@ -672,7 +673,7 @@ def test_controller_detailed_analysis():
     # Test 1: Vol stationnaire détaillé
     print("   📊 Test 1: Vol stationnaire détaillé")
     drone_hover = DroneModel(mass=1.0, dt=0.01)
-    controller_hover = DroneController(mass=1.0)
+    controller_hover = DroneControllerRobust(mass=1.0)
     
     target_hover = np.array([0.0, 0.0, 1.0])
     times_hover = []
@@ -692,15 +693,15 @@ def test_controller_detailed_analysis():
         
         # Enregistrement détaillé
         times_hover.append(time)
-        positions_hover.append(state['position'].copy())
-        velocities_hover.append(state['velocity'].copy())
-        angles_hover.append(state['angles'].copy())
-        errors_hover.append(np.linalg.norm(state['position'] - target_hover))
+        positions_hover.append(state.position.to_array().copy())
+        velocities_hover.append(state.velocity.to_array().copy())
+        angles_hover.append(state.angles.to_array().copy())
+        errors_hover.append(np.linalg.norm(state.position.to_array() - target_hover))
     
     # Test 2: Suivi de trajectoire détaillé
     print("   📊 Test 2: Suivi de trajectoire détaillé")
     drone_traj = DroneModel(mass=1.0, dt=0.01)
-    controller_traj = DroneController(mass=1.0)
+    controller_traj = DroneControllerRobust(mass=1.0)
     
     def simple_trajectory(t):
         if t < 3.0:
@@ -726,9 +727,9 @@ def test_controller_detailed_analysis():
         
         # Enregistrement
         times_traj.append(time)
-        positions_traj.append(state['position'].copy())
+        positions_traj.append(state.position.to_array().copy())
         targets_traj.append(target)
-        errors_traj.append(np.linalg.norm(state['position'] - target))
+        errors_traj.append(np.linalg.norm(state.position.to_array() - target))
     
     # Conversion en arrays numpy
     times_hover = np.array(times_hover)
@@ -901,12 +902,12 @@ def test_controller_real_time_errors():
     
     # Test vol stationnaire
     drone_hover = DroneModel(mass=1.0, dt=0.01)
-    controller_hover = DroneController(mass=1.0)
+    controller_hover = DroneControllerRobust(mass=1.0)
     target_hover = np.array([0.0, 0.0, 1.0])
     
     # Test suivi de trajectoire
     drone_traj = DroneModel(mass=1.0, dt=0.01)
-    controller_traj = DroneController(mass=1.0)
+    controller_traj = DroneControllerRobust(mass=1.0)
     
     def simple_trajectory(t):
         if t < 3.0:
@@ -1020,7 +1021,7 @@ def test_forward_movement_control():
     
     # Drone et contrôleur
     drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneController(mass=1.0)
+    controller = DroneControllerRobust(mass=1.0)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 1.0])  # Position initiale stable
@@ -1045,10 +1046,10 @@ def test_forward_movement_control():
         
         # Enregistrement
         times.append(time)
-        positions.append(state['position'].copy())
-        velocities.append(state['velocity'].copy())
-        angles.append(state['angles'].copy())
-        errors.append(np.linalg.norm(state['position'] - target))
+        positions.append(state.position.to_array().copy())
+        velocities.append(state.velocity.to_array().copy())
+        angles.append(state.angles.to_array().copy())
+        errors.append(np.linalg.norm(state.position.to_array() - target))
     
     # Analyse avec MÊMES CRITÈRES que le vol stationnaire
     final_position = drone.position

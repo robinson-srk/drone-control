@@ -79,20 +79,20 @@ class DroneController:
         self.mass = mass
         self.g = 9.81
 
-        # Position loops
-        self.pos_x_controller = PIDController(kp=0.6, ki=0.03, kd=1.0, output_limit=2.5)
-        self.pos_y_controller = PIDController(kp=0.6, ki=0.03, kd=1.0, output_limit=2.5)
-        self.pos_z_controller = PIDController(kp=1.5, ki=0.1, kd=0.7, output_limit=4.0)
+        # Position loops (very conservative gains for stability with new state structure)
+        self.pos_x_controller = PIDController(kp=0.15, ki=0.005, kd=0.3, output_limit=1.5)
+        self.pos_y_controller = PIDController(kp=0.15, ki=0.005, kd=0.3, output_limit=1.5)
+        self.pos_z_controller = PIDController(kp=0.4, ki=0.02, kd=0.2, output_limit=2.0)
 
-        # Velocity loops
-        self.vel_x_controller = PIDController(kp=0.6, ki=0.0, kd=0.7, output_limit=2.0)
-        self.vel_y_controller = PIDController(kp=0.6, ki=0.0, kd=0.7, output_limit=2.0)
-        self.vel_z_controller = PIDController(kp=1.4, ki=0.08, kd=0.5, output_limit=4.0)
+        # Velocity loops (very conservative gains for smoother control)
+        self.vel_x_controller = PIDController(kp=0.15, ki=0.0, kd=0.2, output_limit=1.0)
+        self.vel_y_controller = PIDController(kp=0.15, ki=0.0, kd=0.2, output_limit=1.0)
+        self.vel_z_controller = PIDController(kp=0.35, ki=0.02, kd=0.15, output_limit=2.0)
 
-        # Attitude loops
-        self.roll_controller  = PIDController(kp=2.5, ki=0.0, kd=0.9, output_limit=2.5)
-        self.pitch_controller = PIDController(kp=2.5, ki=0.0, kd=0.9, output_limit=2.5)
-        self.yaw_controller   = PIDController(kp=1.8, ki=0.0, kd=0.7, output_limit=2.0)
+        # Attitude loops (very conservative gains for stability)
+        self.roll_controller  = PIDController(kp=0.8, ki=0.0, kd=0.4, output_limit=1.5)
+        self.pitch_controller = PIDController(kp=0.8, ki=0.0, kd=0.4, output_limit=1.5)
+        self.yaw_controller   = PIDController(kp=0.6, ki=0.0, kd=0.3, output_limit=1.0)
 
     def reset(self):
         for c in (
@@ -203,24 +203,20 @@ class DroneController:
         """
         pos, vel, angles = self._extract_state(current_state)
 
-        # Position -> velocity setpoints
+        # Direct position control (simplified approach)
         pos_error = np.asarray(target_position, dtype=float) - pos
-        vel_x_desired = self.pos_x_controller.update(pos_error[0], dt)
-        vel_y_desired = self.pos_y_controller.update(pos_error[1], dt)
-        vel_z_desired = self.pos_z_controller.update(pos_error[2], dt)
-
-        # Velocity -> acceleration setpoints
-        vel_error = np.array([vel_x_desired, vel_y_desired, vel_z_desired]) - vel
-        acc_x_desired = self.vel_x_controller.update(vel_error[0], dt)
-        acc_y_desired = self.vel_y_controller.update(vel_error[1], dt)
-        acc_z_desired = self.vel_z_controller.update(vel_error[2], dt)
-
-        # Acc -> thrust and desired attitude (small-angle mapping)
-        thrust = self.mass * (self.g + acc_z_desired)
+        
+        # Position errors directly to attitude commands (small-angle approximation)
+        roll_desired  = float(np.clip(pos_error[1] * 0.5, -0.3, 0.3))  # Y error -> roll (reduced gain)
+        pitch_desired = float(np.clip(-pos_error[0] * 0.5, -0.3, 0.3))  # -X error -> pitch (reduced gain)
+        
+        # Z control: simple proportional control for thrust with damping
+        z_error = pos_error[2]
+        # Add velocity feedback for damping
+        z_vel = vel[2] if vel is not None else 0.0
+        thrust_offset = z_error * 4.0 - z_vel * 2.0  # Reduced P gain, added D term
+        thrust = self.mass * (self.g + thrust_offset)
         thrust = float(np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g))
-
-        roll_desired  = float(np.clip(acc_y_desired / self.g, -0.25, 0.25))
-        pitch_desired = float(np.clip(-acc_x_desired / self.g, -0.25, 0.25))
 
         # Attitude errors
         roll_error  = roll_desired  - angles[0]
@@ -228,7 +224,7 @@ class DroneController:
         yaw_error   = target_yaw    - angles[2]
         yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))  # wrap to [-pi, pi]
 
-        # Torques
+        # Torques using attitude controllers
         torque_x = self.roll_controller.update(roll_error, dt)
         torque_y = self.pitch_controller.update(pitch_error, dt)
         torque_z = self.yaw_controller.update(yaw_error, dt)

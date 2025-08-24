@@ -135,66 +135,38 @@ class DroneController:
             pos (np.array shape (3,))
             vel (np.array shape (3,))
             rpy (np.array shape (3,)) -> roll, pitch, yaw (rad)
-        Supports:
-            - New DroneStateT265: .translation, .velocity, .rotation (+ .euler_rpy())
-            - Legacy dataclass: .position, .velocity, .angles
-            - Dicts
+        
+        Only supports DroneStateT265 dataclass with:
+            - .translation: Translation3D
+            - .velocity: LinearVelocity3D  
+            - .rotation: QuaternionXYZW
+            - .euler_rpy(): method returning (roll, pitch, yaw)
         """
-        # New DroneStateT265 dataclass
-        if hasattr(current_state, 'translation') and hasattr(current_state, 'rotation'):
-            pos = self._to_np3(current_state.translation)
-            vel = self._to_np3(getattr(current_state, 'velocity', None))
-            # Prefer method if present
-            if hasattr(current_state, 'euler_rpy'):
-                r, p, y = current_state.euler_rpy()
-                rpy = np.array([r, p, y], dtype=float)
-            else:
-                rot = current_state.rotation
-                if hasattr(rot, 'to_array'):
-                    q = rot.to_array()
-                    rpy = self._quat_to_euler_rpy(q[0], q[1], q[2], q[3])
-                else:
-                    # Assume tuple/list (x,y,z,w)
-                    rpy = self._quat_to_euler_rpy(rot[0], rot[1], rot[2], rot[3])
-            return pos, vel, rpy
-
-        # Legacy dataclass with position/angles
-        if hasattr(current_state, 'position') and hasattr(current_state, 'angles'):
-            pos = self._to_np3(current_state.position)
-            vel = self._to_np3(getattr(current_state, 'velocity', None))
-            ang = current_state.angles
-            rpy = ang.to_array() if hasattr(ang, 'to_array') else np.asarray(ang, dtype=float)
-            return pos, vel, rpy
-
-        # Dicts
-        if isinstance(current_state, dict):
-            if 'translation' in current_state or 'rotation' in current_state:
-                pos = self._to_np3(current_state.get('translation', [0, 0, 0]))
-                vel = self._to_np3(current_state.get('velocity', [0, 0, 0]))
-                if 'euler' in current_state:
-                    rpy = self._to_np3(current_state['euler'])
-                elif 'rotation' in current_state:
-                    q = np.asarray(current_state['rotation'], dtype=float)
-                    rpy = self._quat_to_euler_rpy(q[0], q[1], q[2], q[3])
-                else:
-                    rpy = np.zeros(3)
-                return pos, vel, rpy
-            # legacy dict
-            pos = self._to_np3(current_state.get('position', [0, 0, 0]))
-            vel = self._to_np3(current_state.get('velocity', [0, 0, 0]))
-            ang = current_state.get('angles', [0, 0, 0])
-            rpy = np.asarray(ang, dtype=float)
-            return pos, vel, rpy
-
-        # Fallback
-        return np.zeros(3), np.zeros(3), np.zeros(3)
+        # Validate input is DroneStateT265
+        if not hasattr(current_state, 'translation') or not hasattr(current_state, 'rotation'):
+            raise ValueError("current_state must be DroneStateT265 dataclass")
+        
+        # Extract position from translation
+        pos = self._to_np3(current_state.translation)
+        
+        # Extract velocity (may be None)
+        vel = self._to_np3(getattr(current_state, 'velocity', None))
+        
+        # Extract Euler angles using the euler_rpy() method
+        if hasattr(current_state, 'euler_rpy'):
+            r, p, y = current_state.euler_rpy()
+            rpy = np.array([r, p, y], dtype=float)
+        else:
+            raise ValueError("DroneStateT265 must have euler_rpy() method")
+        
+        return pos, vel, rpy
 
     # ---------- main control ----------
 
     def compute_control(self, current_state, target_position, target_yaw=0.0, dt=0.01):
         """
         Args:
-            current_state: DroneStateT265 or legacy state/dict
+            current_state: DroneStateT265 dataclass
             target_position: np.array([x, y, z])
             target_yaw: rad
             dt: seconds

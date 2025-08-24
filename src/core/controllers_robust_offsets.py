@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 PID + Drone controllers adapted to DroneStateT265 (translation + quaternion).
-Works with:
-- New T265 dataclass: has attributes .translation, .velocity, .rotation and method .euler_rpy()
-- Legacy dataclass: .position, .velocity, .angles (roll,pitch,yaw)
-- Dicts with keys ["position"/"translation"], ["velocity"], and ["angles"] or ["rotation"]
+Only works with DroneStateT265 dataclass that has:
+- .translation: Translation3D
+- .velocity: LinearVelocity3D  
+- .rotation: QuaternionXYZW
+- .euler_rpy(): method returning (roll, pitch, yaw)
 
 Angles are always handled internally as roll, pitch, yaw (radians).
 """
@@ -70,24 +71,19 @@ class DroneControllerRobust(DroneController):
         # Compensate angle offset
         compensated_angles = perceived_angles - self.estimated_angle_offset
 
-        # Position -> velocity setpoints
+        # Direct position control (simplified approach like base class)
         pos_error = np.asarray(target_position, dtype=float) - pos
-        vel_x_desired = self.pos_x_controller.update(pos_error[0], dt)
-        vel_y_desired = self.pos_y_controller.update(pos_error[1], dt)
-        vel_z_desired = self.pos_z_controller.update(pos_error[2], dt)
-
-        # Velocity -> acceleration setpoints
-        vel_error = np.array([vel_x_desired, vel_y_desired, vel_z_desired]) - vel
-        acc_x_desired = self.vel_x_controller.update(vel_error[0], dt)
-        acc_y_desired = self.vel_y_controller.update(vel_error[1], dt)
-        acc_z_desired = self.vel_z_controller.update(vel_error[2], dt)
-
-        # Thrust + desired attitude
-        thrust = self.mass * (self.g + acc_z_desired)
+        
+        # Position errors directly to attitude commands (small-angle approximation)
+        roll_desired  = float(np.clip(pos_error[1] * 0.5, -0.3, 0.3))  # Y error -> roll
+        pitch_desired = float(np.clip(-pos_error[0] * 0.5, -0.3, 0.3))  # -X error -> pitch
+        
+        # Z control: simple proportional control for thrust with damping
+        z_error = pos_error[2]
+        z_vel = vel[2] if vel is not None else 0.0
+        thrust_offset = z_error * 4.0 - z_vel * 2.0  # P gain + D term for damping
+        thrust = self.mass * (self.g + thrust_offset)
         thrust = float(np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g))
-
-        roll_desired  = float(np.clip(acc_y_desired / self.g, -0.25, 0.25))
-        pitch_desired = float(np.clip(-acc_x_desired / self.g, -0.25, 0.25))
 
         # Attitude errors (with compensated angles)
         roll_error  = roll_desired  - compensated_angles[0]
@@ -95,6 +91,7 @@ class DroneControllerRobust(DroneController):
         yaw_error   = target_yaw    - compensated_angles[2]
         yaw_error   = math.atan2(math.sin(yaw_error), math.cos(yaw_error))
 
+        # Torques using attitude controllers
         torque_x = self.roll_controller.update(roll_error, dt)
         torque_y = self.pitch_controller.update(pitch_error, dt)
         torque_z = self.yaw_controller.update(yaw_error, dt)

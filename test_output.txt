@@ -1,0 +1,25 @@
+============================================================
+TESTS DES CONTRÔLEURS PID
+============================================================
+Traceback (most recent call last):
+  File "C:\Users\robin\Documents\PERSO\UKR\tests\test_controllers.py", line 1144, in run_all_tests
+    test()
+  File "C:\Users\robin\Documents\PERSO\UKR\tests\test_controllers.py", line 19, in test_pid_basic_functionality
+    print("\U0001f9ea Test : Fonctionnalités de base du PID")
+  File "C:\Users\robin\AppData\Local\Programs\Python\Python312\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode character '\U0001f9ea' in position 0: character maps to <undefined>
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\robin\Documents\PERSO\UKR\tests\test_controllers.py", line 1173, in <module>
+    success = run_all_tests()
+              ^^^^^^^^^^^^^^^
+  File "C:\Users\robin\Documents\PERSO\UKR\tests\test_controllers.py", line 1148, in run_all_tests
+    print(f"\u274c Échec du test: {e}")
+  File "C:\Users\robin\AppData\Local\Programs\Python\Python312\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode character '\u274c' in position 0: character maps to <undefined>

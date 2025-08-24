@@ -124,54 +124,68 @@ class DroneModel:
         self._measurement_buffer.clear()
         self._current_time = 0.0
     
-    def step(self, thrust: float, torques: NDArray[np.float64]) -> None:
+    def step(self, thrust: float, torques: NDArray[np.float64], step_second: Optional[float] = None) -> None:
         """
         Effectue une étape de simulation
         
         Args:
             thrust: Poussée totale [N] (vers le haut du drone)
             torques: Couple [τx, τy, τz] [N⋅m] pour roll, pitch, yaw
+            step_second: Durée totale de cette étape [s] (défaut: self.params.dt)
         """
-        # Validation des entrées
-        thrust = np.clip(thrust, self.params.min_thrust, self.params.max_thrust)
-        torques = np.asarray(torques, dtype=np.float64)
-        torques = np.clip(torques, -self.params.max_torque, self.params.max_torque)
+        # Utiliser la durée fournie ou la durée par défaut
+        if step_second is None:
+            step_second = self.params.dt
         
-        # 1. DYNAMIQUE ROTATIONNELLE
-        # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
-        angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
+        # Calculer le nombre de sous-étapes nécessaires
+        num_substeps = max(1, int(step_second / self.params.dt))
+        dt_substep = step_second / num_substeps
         
-        # Intégration des taux de rotation [rad/s]
-        self.state.angular_rates += angular_acceleration * self.params.dt
-        
-        # Intégration des angles [rad]
-        self.state.angles += self.state.angular_rates * self.params.dt
-        
-        # Limitation des angles pour éviter les singularités
-        self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
-        self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
-        self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
-        
-        # 2. DYNAMIQUE TRANSITIONNELLE
-        # Matrice de rotation du corps vers le monde
-        rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
-        
-        # Force de poussée dans le repère monde [N]
-        thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
-        thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
-        
-        # Forces totales dans le repère monde [N]
-        gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
-        total_forces: NDArray[np.float64] = thrust_world + gravity_force
-        
-        # Accélération [m/s²] = Force [N] / Masse [kg]
-        acceleration: NDArray[np.float64] = total_forces / self.params.mass
-        
-        # Intégration de la vitesse [m/s]
-        self.state.velocity += acceleration * self.params.dt
-        
-        # Intégration de la position [m]
-        self.state.position += self.state.velocity * self.params.dt
+        # Effectuer les sous-étapes avec la précision dt
+        for _ in range(num_substeps):
+            # Validation des entrées
+            thrust = np.clip(thrust, self.params.min_thrust, self.params.max_thrust)
+            torques = np.asarray(torques, dtype=np.float64)
+            torques = np.clip(torques, -self.params.max_torque, self.params.max_torque)
+            
+            # 1. DYNAMIQUE ROTATIONNELLE
+            # Accélération angulaire [rad/s²] = Couple [N⋅m] / Moment d'inertie [kg⋅m²]
+            angular_acceleration: NDArray[np.float64] = torques / self._inertia_vector
+            
+            # Intégration des taux de rotation [rad/s]
+            self.state.angular_rates += angular_acceleration * dt_substep
+            
+            # Intégration des angles [rad]
+            self.state.angles += self.state.angular_rates * dt_substep
+            
+            # Limitation des angles pour éviter les singularités
+            self.state.angles[0] = np.clip(self.state.angles[0], -self.params.max_roll_angle, self.params.max_roll_angle)
+            self.state.angles[1] = np.clip(self.state.angles[1], -self.params.max_pitch_angle, self.params.max_pitch_angle)
+            self.state.angles[2] = np.clip(self.state.angles[2], -self.params.max_yaw_angle, self.params.max_yaw_angle)
+            
+            # 2. DYNAMIQUE TRANSITIONNELLE
+            # Matrice de rotation du corps vers le monde
+            rotation_matrix: NDArray[np.float64] = self._compute_rotation_matrix()
+            
+            # Force de poussée dans le repère monde [N]
+            thrust_body: NDArray[np.float64] = np.array([0.0, 0.0, thrust], dtype=np.float64)
+            thrust_world: NDArray[np.float64] = rotation_matrix @ thrust_body
+            
+            # Forces totales dans le repère monde [N]
+            gravity_force: NDArray[np.float64] = np.array([0.0, 0.0, -self.params.mass * self.params.gravity], dtype=np.float64)
+            total_forces: NDArray[np.float64] = thrust_world + gravity_force
+            
+            # Accélération [m/s²] = Force [N] / Masse [kg]
+            acceleration: NDArray[np.float64] = total_forces / self.params.mass
+            
+            # Intégration de la vitesse [m/s]
+            self.state.velocity += acceleration * dt_substep
+            
+            # Intégration de la position [m]
+            self.state.position += self.state.velocity * dt_substep
+            
+            # Mettre à jour le temps de simulation
+            self._current_time += dt_substep
     
     def _apply_dynamics(self, thrust: float, torques: NDArray[np.float64]) -> None:
         """
@@ -438,6 +452,28 @@ class DroneModel:
             yaw_offset: Offset du yaw en [rad]
         """
         self.params.angle_offset = np.array([roll_offset, pitch_offset, yaw_offset], dtype=np.float64)
+    
+    def set_measurement_parameters(self, 
+                                  position_noise_std: float = 0.0,
+                                  velocity_noise_std: float = 0.0,
+                                  angle_noise_std: float = 0.0,
+                                  angular_rate_noise_std: float = 0.0,
+                                  measurement_latency: float = 0.0) -> None:
+        """
+        Configure les paramètres de mesure (bruit et latence)
+        
+        Args:
+            position_noise_std: Écart-type du bruit de position [m]
+            velocity_noise_std: Écart-type du bruit de vitesse [m/s]
+            angle_noise_std: Écart-type du bruit d'angle [rad]
+            angular_rate_noise_std: Écart-type du bruit de taux de rotation [rad/s]
+            measurement_latency: Latence de mesure [s]
+        """
+        self.params.position_noise_std = position_noise_std
+        self.params.velocity_noise_std = velocity_noise_std
+        self.params.angle_noise_std = angle_noise_std
+        self.params.angular_rate_noise_std = angular_rate_noise_std
+        self.params.measurement_latency = measurement_latency
     
     def get_angle_offset(self) -> NDArray[np.float64]:
         """

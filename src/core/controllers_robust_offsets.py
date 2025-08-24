@@ -71,19 +71,22 @@ class DroneControllerRobust(DroneController):
         # Compensate angle offset
         compensated_angles = perceived_angles - self.estimated_angle_offset
 
-        # Direct position control (simplified approach like base class)
+        # Position -> velocity setpoints
         pos_error = np.asarray(target_position, dtype=float) - pos
-        
-        # Position errors directly to attitude commands (small-angle approximation)
-        roll_desired  = float(np.clip(pos_error[1] * 0.5, -0.3, 0.3))  # Y error -> roll
-        pitch_desired = float(np.clip(-pos_error[0] * 0.5, -0.3, 0.3))  # -X error -> pitch
-        
-        # Z control: simple proportional control for thrust with damping
-        z_error = pos_error[2]
-        z_vel = vel[2] if vel is not None else 0.0
-        thrust_offset = z_error * 4.0 - z_vel * 2.0  # P gain + D term for damping
-        thrust = self.mass * (self.g + thrust_offset)
-        thrust = float(np.clip(thrust, 0.1 * self.mass * self.g, 2.0 * self.mass * self.g))
+        vxd = self.pos_x_controller.update(pos_error[0], dt)
+        vyd = self.pos_y_controller.update(pos_error[1], dt)
+        vzd = self.pos_z_controller.update(pos_error[2], dt)
+
+        # Velocity -> acceleration setpoints
+        vel_error = np.array([vxd, vyd, vzd]) - vel
+        axd = self.vel_x_controller.update(vel_error[0], dt)
+        ayd = self.vel_y_controller.update(vel_error[1], dt)
+        azd = self.vel_z_controller.update(vel_error[2], dt)
+
+        # Map desired acc -> thrust & tilt (small-angle)
+        thrust = float(np.clip(self.mass * (self.g + azd), 0.1*self.mass*self.g, 2.0*self.mass*self.g))
+        roll_desired  = float(np.clip(ayd / self.g,  -0.25, 0.25))
+        pitch_desired = float(np.clip(-axd / self.g, -0.25, 0.25))
 
         # Attitude errors (with compensated angles)
         roll_error  = roll_desired  - compensated_angles[0]

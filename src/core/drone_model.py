@@ -133,7 +133,7 @@ class DroneModel:
     Modèle physique du drone avec simulation des capteurs
     """
     
-    def __init__(self, mass=1.0, dt=0.01, enable_sensor_noise=True, enable_sensor_latency=True):
+    def __init__(self, mass=0.390, dt=0.01, enable_sensor_noise=True, enable_sensor_latency=True):
         """
         Initialise le modèle du drone
         
@@ -147,6 +147,10 @@ class DroneModel:
         self.mass = mass
         self.dt = dt
         self.g = 9.81  # Accélération gravitationnelle
+        
+        # Limites de poussée
+        self.min_thrust = 0.0      # Poussée minimale en N
+        self.max_thrust = 25.38    # Poussée maximale en N (quad: 2 588 g ≈ 25.38 N)
         
         # Inertie (simplifiée - matrice diagonale)
         self.inertia = np.array([0.01, 0.01, 0.02])  # [Ixx, Iyy, Izz] en kg⋅m²
@@ -300,6 +304,9 @@ class DroneModel:
             thrust: Poussée en N
             rates:  np.array([p, q, r]) ou AngularRates3D — vitesses angulaires corps [rad/s]
         """
+        # Clipper la poussée entre min_thrust et max_thrust
+        thrust = np.clip(thrust, self.min_thrust, self.max_thrust)
+        
         # Stocker l'état actuel dans l'historique
         current_state = {
             'translation': self.translation.copy(),

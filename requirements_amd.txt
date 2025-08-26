@@ -1,0 +1,12 @@
+# Requirements pour architecture AMD64
+# Dépendances spécifiques pour Intel RealSense T265
+
+# Intel RealSense SDK
+pyrealsense2==2.50.0.3812
+
+# Dépendances de base (copiées depuis requirements.txt)
+numpy>=1.21.0
+matplotlib>=3.5.0
+scipy>=1.7.0
+pytest>=6.0.0
+pytest-cov>=2.0.0

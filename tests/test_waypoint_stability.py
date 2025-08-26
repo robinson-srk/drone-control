@@ -21,8 +21,8 @@ def test_waypoint_stability():
     print("=" * 50)
     
     # Configuration de test
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Waypoints simples pour test
     waypoints = [
@@ -187,7 +187,7 @@ def test_improved_controller():
     print("=" * 40)
     
     # Créer un contrôleur avec des gains plus conservateurs
-    drone = DroneModel(mass=1.0, dt=0.01)
+    drone = DroneModel(mass=0.390, dt=0.01)
     
     # Contrôleur temporaire avec gains ajustés
     from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController

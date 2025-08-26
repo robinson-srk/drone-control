@@ -18,8 +18,8 @@ def test_hover_control():
     print("🧪 Test : Contrôle en vol stationnaire")
     
     # Drone et contrôleur robuste
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol
@@ -86,8 +86,8 @@ def test_hover_control_with_noise():
     print("🧪 Test : Contrôle en vol stationnaire avec bruit des capteurs")
     
     # Drone et contrôleur robuste
-    drone = DroneModel(mass=1.0, dt=0.01, enable_sensor_noise=True)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01, enable_sensor_noise=True)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol
@@ -143,8 +143,8 @@ def test_hover_control_with_latency():
     print("🧪 Test : Contrôle en vol stationnaire avec latence des capteurs")
     
     # Drone avec latence des capteurs activée
-    drone = DroneModel(mass=1.0, dt=0.01, enable_sensor_latency=True)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01, enable_sensor_latency=True)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol
@@ -201,10 +201,10 @@ def test_hover_control_with_angle_offsets():
     print("🧪 Test : Contrôle en vol stationnaire avec offsets d'angles")
     
     # Drone avec bruit des capteurs activé
-    drone = DroneModel(mass=1.0, dt=0.01, enable_sensor_noise=True)
+    drone = DroneModel(mass=0.390, dt=0.01, enable_sensor_noise=True)
     
     # Contrôleur robuste avec estimation d'offset activée
-    controller = DroneControllerRobust(mass=1.0, enable_offset_estimation=True)
+    controller = DroneControllerRobust(mass=0.390, enable_offset_estimation=True)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol

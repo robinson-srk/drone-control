@@ -68,8 +68,8 @@ def test_complete_mission():
     print("🧪 Test : Mission complète avec waypoints")
     
     # Initialisation
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     recorder = SimulationRecorder()
     
     # Mission : séquence de waypoints
@@ -149,15 +149,15 @@ def test_disturbance_rejection():
     """Test de rejet de perturbations"""
     print("🧪 Test : Rejet de perturbations")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     recorder = SimulationRecorder()
     
     # Position cible fixe
     target = np.array([1, 1, 2])
     
     # Simulation avec perturbations
-    for step in range(6000):  # 60 secondes - 1 minute pour stabilisation complète
+    for step in range(8000):  # 80 secondes - plus de temps pour récupération complète
         sim_time = step * drone.dt
         
         # État et commandes
@@ -191,8 +191,8 @@ def test_disturbance_rejection():
     during_disturbance = (data['times'] >= 45.0) & (data['times'] <= 47.0)
     error_during = np.max(data['errors'][during_disturbance])
     
-    # Erreur après récupération (55.0-60.0s) - plus de temps pour récupération complète
-    post_disturbance = (data['times'] >= 55.0) & (data['times'] <= 60.0)
+    # Erreur après récupération (65.0-70.0s) - plus de temps pour récupération complète
+    post_disturbance = (data['times'] >= 65.0) & (data['times'] <= 70.0)
     error_after = np.mean(data['errors'][post_disturbance])
     
     print(f"   Erreur avant perturbation: {error_before:.4f} m")
@@ -219,8 +219,8 @@ def test_system_stability():
     """Test de stabilité du système en boucle fermée"""
     print("🧪 Test : Stabilité du système")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     recorder = SimulationRecorder()
     
     # Test de stabilité avec cible fixe

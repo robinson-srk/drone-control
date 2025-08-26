@@ -103,10 +103,10 @@ def test_drone_controller_initialization():
     """Test l'initialisation du contrôleur de drone"""
     print("🧪 Test : Initialisation du contrôleur de drone")
     
-    controller = DroneControllerRobust(mass=2.0)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Vérifier les paramètres
-    assert controller.mass == 2.0, f"Masse incorrecte: {controller.mass}"
+    assert controller.mass == 0.390, f"Masse incorrecte: {controller.mass}"
     assert controller.g == 9.81, f"Gravité incorrecte: {controller.g}"
     
     # Vérifier que tous les contrôleurs sont créés
@@ -127,8 +127,8 @@ def test_hover_control():
     print("🧪 Test : Contrôle en vol stationnaire")
     
     # Drone et contrôleur
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 0.5])  # 50cm du sol
@@ -216,8 +216,8 @@ def test_controller_limits():
     """Test les limitations du contrôleur"""
     print("🧪 Test : Limitations du contrôleur")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Test avec cible très éloignée
     distant_target = np.array([100, 100, 100])
@@ -247,8 +247,8 @@ def test_controller_response_characteristics():
     """Test les caractéristiques de réponse du contrôleur"""
     print("🧪 Test : Caractéristiques de réponse du contrôleur")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Test 1: Réponse à différentes amplitudes
     amplitudes = [0.5, 1.0, 2.0, 5.0]
@@ -307,8 +307,8 @@ def test_controller_robustness():
     """Test la robustesse du contrôleur face aux perturbations"""
     print("🧪 Test : Robustesse du contrôleur")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Cible fixe
     target = np.array([2.0, 1.0, 1.5])
@@ -377,8 +377,8 @@ def test_controller_waypoint_mission():
     """Test spécifique pour mission waypoint (plus réaliste)"""
     print("🧪 Test : Mission waypoint réaliste")
     
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Mission waypoint simple mais réaliste
     waypoints = [
@@ -480,7 +480,7 @@ def test_controller_gain_sensitivity():
         print(f"   Test configuration: {config['name']}")
         
         # Créer contrôleur avec gains spécifiques
-        drone = DroneModel(mass=1.0, dt=0.01)
+        drone = DroneModel(mass=0.390, dt=0.01)
         
         # Contrôleur temporaire avec gains de test
         pos_x_controller = PIDController(
@@ -544,8 +544,8 @@ def visualize_controller_performance():
     print("📊 Génération des graphiques de performance...")
     
     # Test 1: Réponse en position
-    drone1 = DroneModel(mass=1.0, dt=0.01)
-    controller1 = DroneControllerRobust(mass=1.0)
+    drone1 = DroneModel(mass=0.390, dt=0.01)
+    controller1 = DroneControllerRobust(mass=0.390)
     
     target_pos = np.array([2, 1, 3])
     
@@ -571,8 +571,8 @@ def visualize_controller_performance():
     targets_pos = np.array(targets_pos)
     
     # Test 2: Suivi de trajectoire sinusoïdale
-    drone2 = DroneModel(mass=1.0, dt=0.01)
-    controller2 = DroneControllerRobust(mass=1.0)
+    drone2 = DroneModel(mass=0.390, dt=0.01)
+    controller2 = DroneControllerRobust(mass=0.390)
     
     positions_traj = []
     targets_traj = []
@@ -679,8 +679,8 @@ def test_controller_detailed_analysis():
     
     # Test 1: Vol stationnaire détaillé
     print("   📊 Test 1: Vol stationnaire détaillé")
-    drone_hover = DroneModel(mass=1.0, dt=0.01)
-    controller_hover = DroneControllerRobust(mass=1.0)
+    drone_hover = DroneModel(mass=0.390, dt=0.01)
+    controller_hover = DroneControllerRobust(mass=0.390)
     
     target_hover = np.array([0.0, 0.0, 1.0])
     times_hover = []
@@ -707,8 +707,8 @@ def test_controller_detailed_analysis():
     
     # Test 2: Suivi de trajectoire détaillé
     print("   📊 Test 2: Suivi de trajectoire détaillé")
-    drone_traj = DroneModel(mass=1.0, dt=0.01)
-    controller_traj = DroneControllerRobust(mass=1.0)
+    drone_traj = DroneModel(mass=0.390, dt=0.01)
+    controller_traj = DroneControllerRobust(mass=0.390)
     
     def simple_trajectory(t):
         if t < 3.0:
@@ -907,13 +907,13 @@ def test_controller_real_time_errors():
     print("🧪 Test : Évolution des erreurs en temps réel")
     
     # Test vol stationnaire
-    drone_hover = DroneModel(mass=1.0, dt=0.01)
-    controller_hover = DroneControllerRobust(mass=1.0)
+    drone_hover = DroneModel(mass=0.390, dt=0.01)
+    controller_hover = DroneControllerRobust(mass=0.390)
     target_hover = np.array([0.0, 0.0, 1.0])
     
     # Test suivi de trajectoire
-    drone_traj = DroneModel(mass=1.0, dt=0.01)
-    controller_traj = DroneControllerRobust(mass=1.0)
+    drone_traj = DroneModel(mass=0.390, dt=0.01)
+    controller_traj = DroneControllerRobust(mass=0.390)
     
     def simple_trajectory(t):
         if t < 3.0:
@@ -1027,8 +1027,8 @@ def test_forward_movement_control():
     print("🧪 Test : Mouvement vers l'avant (1m)")
     
     # Drone et contrôleur
-    drone = DroneModel(mass=1.0, dt=0.01)
-    controller = DroneControllerRobust(mass=1.0)
+    drone = DroneModel(mass=0.390, dt=0.01)
+    controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible
     drone.set_state(position=[0, 0, 1.0])  # Position initiale stable

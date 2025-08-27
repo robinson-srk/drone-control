@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""
+Orchestrateur principal asynchrone pour le contrôle de drone
+Coordonne la caméra T265, le contrôleur, le mapper iBus et le client iBus
+"""
+
+import asyncio
+import time
+import signal
+import sys
+from typing import Optional, Tuple
+import numpy as np
+
+# Import des composants
+from .t265.t265_interface import T265Async
+from .controllers_robust_offsets import DroneControllerRobust, AcroCommand
+from ..utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
+from ..utils.ibus_client import IBusClient, IBusChannelValues
+
+
+class DroneOrchestrator:
+    """
+    Orchestrateur principal asynchrone qui coordonne tous les composants du système de contrôle
+    """
+    
+    def __init__(self, 
+                 target_position: Tuple[float, float, float] = (0.0, 0.0, 1.0),
+                 target_yaw: float = 0.0,
+                 mass: float = 1.0,
+                 ibus_server_url: str = "http://localhost:5000",
+                 enable_offset_estimation: bool = True,
+                 loop_rate_hz: float = 100.0):
+        """
+        Initialise l'orchestrateur
+        
+        Args:
+            target_position: Position cible (x, y, z) en mètres
+            target_yaw: Yaw cible en radians
+            mass: Masse du drone en kg
+            ibus_server_url: URL du serveur iBus
+            enable_offset_estimation: Active l'estimation d'offset d'angle
+            loop_rate_hz: Fréquence de la boucle de contrôle en Hz
+        """
+        self.target_position = np.array(target_position, dtype=float)
+        self.target_yaw = target_yaw
+        self.mass = mass
+        self.loop_rate_hz = loop_rate_hz
+        self.dt = 1.0 / loop_rate_hz
+        
+        # Composants
+        self.controller = DroneControllerRobust(mass=mass, enable_offset_estimation=enable_offset_estimation)
+        self.ibus_client = IBusClient(base_url=ibus_server_url)
+        self.t265 = T265Async()
+        
+        # État de contrôle
+        self.armed = False
+        self.running = False
+        self.control_task: Optional[asyncio.Task] = None
+        
+        # Statistiques
+        self.loop_count = 0
+        self.start_time = None
+        
+        # Configuration du logging
+        self.print_interval = max(1, int(loop_rate_hz / 10))  # Affiche toutes les 10 boucles
+        
+        print(f"🚁 Orchestrateur asynchrone initialisé:")
+        print(f"   Position cible: {self.target_position} m")
+        print(f"   Yaw cible: {np.degrees(self.target_yaw):.1f}°")
+        print(f"   Fréquence: {loop_rate_hz} Hz")
+        print(f"   Masse: {mass} kg")
+    
+    async def start(self) -> bool:
+        """Démarre l'orchestrateur"""
+        print("🚀 Démarrage de l'orchestrateur...")
+        
+        try:
+            # Initialisation des composants
+            await self.ibus_client.start()
+            
+            # Vérification de la connexion iBus
+            if await self.ibus_client.is_server_healthy():
+                print("✅ Serveur iBus connecté")
+            else:
+                print("⚠️  Serveur iBus non accessible, mode simulation")
+            
+            # Démarrage de la boucle de contrôle
+            self.running = True
+            self.start_time = time.time()
+            self.control_task = asyncio.create_task(self._control_loop())
+            
+            print("✅ Orchestrateur démarré")
+            return True
+            
+        except Exception as e:
+            print(f"❌ Erreur lors du démarrage: {e}")
+            return False
+    
+    async def stop(self):
+        """Arrête l'orchestrateur"""
+        print("⏹️  Arrêt de l'orchestrateur...")
+        
+        self.running = False
+        
+        if self.control_task and not self.control_task.done():
+            self.control_task.cancel()
+            try:
+                await self.control_task
+            except asyncio.CancelledError:
+                pass
+            self.control_task = None
+        
+        # Arrêt des composants
+        await self.t265.stop()
+        await self.ibus_client.close()
+        
+        # Statistiques finales
+        if self.start_time:
+            total_time = time.time() - self.start_time
+            print(f"📊 Statistiques finales:")
+            print(f"   Boucles exécutées: {self.loop_count}")
+            print(f"   Temps total: {total_time:.2f}s")
+            if total_time > 0:
+                print(f"   Fréquence moyenne: {self.loop_count/total_time:.1f} Hz")
+        
+        print("✅ Orchestrateur arrêté")
+    
+    def set_target_position(self, x: float, y: float, z: float):
+        """Change la position cible"""
+        self.target_position = np.array([x, y, z], dtype=float)
+        print(f"🎯 Nouvelle position cible: ({x}, {y}, {z}) m")
+    
+    def set_target_yaw(self, yaw_rad: float):
+        """Change le yaw cible"""
+        self.target_yaw = yaw_rad
+        print(f"🎯 Nouveau yaw cible: {np.degrees(yaw_rad):.1f}°")
+    
+    def arm(self):
+        """Arme le drone pour le vol"""
+        self.armed = True
+        print("🔓 Drone armé - Prêt au vol")
+    
+    def disarm(self):
+        """Désarme le drone"""
+        self.armed = False
+        print("🔒 Drone désarmé")
+    
+    def is_armed(self) -> bool:
+        """Vérifie si le drone est armé"""
+        return self.armed
+    
+    def convert_acro_to_mapper_format(self, acro: AcroCommand) -> MapperAngularRates3D:
+        """Convertit le format AngularRates3D du contrôleur vers celui du mapper"""
+        return MapperAngularRates3D(
+            roll=acro.rates.p,
+            pitch=acro.rates.q,
+            yaw=acro.rates.r
+        )
+    
+    async def send_ibus_command(self, ibus_cmd: IBusCommand) -> bool:
+        """Envoie la commande iBus au serveur"""
+        try:
+            # Conversion des valeurs µs vers le format attendu par le client
+            throttle = int(ibus_cmd.throttle_us)
+            roll = int(ibus_cmd.roll_us)
+            pitch = int(ibus_cmd.pitch_us)
+            yaw = int(ibus_cmd.yaw_us)
+            
+            # Mise à jour des commandes
+            await self.ibus_client.set_throttle(throttle)
+            await self.ibus_client.set_roll(roll)
+            await self.ibus_client.set_pitch(pitch)
+            await self.ibus_client.set_yaw(yaw)
+            
+            return True
+            
+        except Exception as e:
+            print(f"❌ Erreur envoi iBus: {e}")
+            return False
+    
+    def print_status(self, acro_cmd: AcroCommand, ibus_cmd: IBusCommand, 
+                    current_state, loop_time: float):
+        """Affiche le statut de la boucle de contrôle"""
+        if self.loop_count % self.print_interval == 0:
+            pos = current_state.translation
+            vel = current_state.velocity
+            r, p, y = current_state.euler_rpy()
+            
+            print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: {'🔓' if self.armed else '🔒'}")
+            print(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+            print(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
+            print(f"📊 Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
+            print(f"🔄 Angles RPY: ({np.degrees(r):+.1f}, {np.degrees(p):+.1f}, {np.degrees(y):+.1f})°")
+            print(f"🚀 Commande ACRO: thrust={acro_cmd.thrust:.2f}N, rates=({np.degrees(acro_cmd.rates.p):+.1f}, {np.degrees(acro_cmd.rates.q):+.1f}, {np.degrees(acro_cmd.rates.r):+.1f})°/s")
+            print(f"📡 Commande iBus: throttle={ibus_cmd.throttle_us}µs, roll={ibus_cmd.roll_us}µs, pitch={ibus_cmd.pitch_us}µs, yaw={ibus_cmd.yaw_us}µs")
+            
+            # Info du contrôleur
+            controller_info = self.controller.get_controller_info()
+            print(f"🎛️  Offsets estimés: {controller_info['estimated_angle_offset_deg']}°")
+    
+    async def _control_loop(self):
+        """Boucle principale de contrôle à 100Hz"""
+        print(f"🚀 Démarrage de la boucle de contrôle à {self.loop_rate_hz} Hz")
+        
+        while self.running:
+            loop_start = time.time()
+            
+            try:
+                # 1. Lecture de l'état T265
+                current_state = await self.t265.get_state()
+                
+                # 2. Calcul de la commande de contrôle (seulement si armé)
+                if self.armed:
+                    acro_cmd = self.controller.compute_control(
+                        current_state=current_state,
+                        target_position=self.target_position,
+                        target_yaw=self.target_yaw,
+                        dt=self.dt
+                    )
+                    
+                    # 3. Conversion vers format iBus
+                    rates_mapper = self.convert_acro_to_mapper_format(acro_cmd)
+                    ibus_cmd = map_command_to_ibus(
+                        thrust_newton=acro_cmd.thrust,
+                        angular_rates_rad_s=rates_mapper
+                    )
+                    
+                    # 4. Envoi de la commande iBus
+                    success = await self.send_ibus_command(ibus_cmd)
+                    
+                    # 5. Affichage du statut
+                    loop_time = time.time() - loop_start
+                    self.print_status(acro_cmd, ibus_cmd, current_state, loop_time)
+                else:
+                    # Mode désarmé - commandes neutres
+                    await self.ibus_client.reset_to_neutral()
+                    
+                    # Affichage du statut (sans commandes)
+                    loop_time = time.time() - loop_start
+                    if self.loop_count % self.print_interval == 0:
+                        pos = current_state.translation
+                        print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: 🔒 (Mode neutre)")
+                        print(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+                        print(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
+                
+                # 6. Contrôle du timing
+                elapsed = time.time() - loop_start
+                if elapsed < self.dt:
+                    await asyncio.sleep(self.dt - elapsed)
+                else:
+                    print(f"⚠️  Boucle trop lente: {elapsed*1000:.1f}ms > {self.dt*1000:.1f}ms")
+                
+                self.loop_count += 1
+                
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                print(f"❌ Erreur dans la boucle de contrôle: {e}")
+                await asyncio.sleep(self.dt)
+    
+    async def emergency_stop(self):
+        """Arrêt d'urgence"""
+        print("🛑 ARRÊT D'URGENCE!")
+        self.disarm()
+        try:
+            await self.ibus_client.emergency_stop()
+        except Exception as e:
+            print(f"⚠️  Erreur lors de l'arrêt d'urgence: {e}")
+    
+    async def __aenter__(self):
+        """Context manager entry"""
+        await self.start()
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit"""
+        await self.stop()
+
+
+def signal_handler(signum, frame):
+    """Gestionnaire de signal pour arrêt propre"""
+    print(f"\n📡 Signal {signum} reçu, arrêt en cours...")
+    if hasattr(signal_handler, 'orchestrator'):
+        # Créer une tâche pour arrêter l'orchestrateur
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            loop.create_task(signal_handler.orchestrator.stop())
+        else:
+            asyncio.run(signal_handler.orchestrator.stop())
+    sys.exit(0)
+
+
+async def main():
+    """Fonction principale"""
+    print("🚁 Orchestrateur de contrôle de drone asynchrone")
+    print("=" * 50)
+    
+    # Configuration
+    target_pos = (0.0, 0.0, 1.0)  # 1m au-dessus de (0,0,0)
+    target_yaw = 0.0  # radians
+    
+    # Création de l'orchestrateur
+    orchestrator = DroneOrchestrator(
+        target_position=target_pos,
+        target_yaw=target_yaw,
+        mass=1.0,
+        loop_rate_hz=100.0,
+        enable_offset_estimation=True
+    )
+    
+    # Enregistrement pour le gestionnaire de signal
+    signal_handler.orchestrator = orchestrator
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
+    try:
+        # Démarrage
+        if await orchestrator.start():
+            print("\n🎮 Orchestrateur en cours d'exécution...")
+            print("   Ctrl+C pour arrêter")
+            print("   Position cible: 1m au-dessus de (0,0,0)")
+            print("   Utilisez .arm() pour activer le contrôle")
+            
+            # Boucle principale (attente)
+            while orchestrator.running:
+                await asyncio.sleep(0.1)
+                
+    except KeyboardInterrupt:
+        print("\n⏹️  Arrêt demandé par l'utilisateur")
+    except Exception as e:
+        print(f"❌ Erreur fatale: {e}")
+    finally:
+        await orchestrator.stop()
+
+
+if __name__ == "__main__":
+    # Exécution de la boucle d'événements asyncio
+    asyncio.run(main())

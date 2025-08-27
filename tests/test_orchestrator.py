@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""
+Tests pour l'orchestrateur de drone
+Tests qui ne nécessitent pas le serveur iBus ni la caméra T265
+"""
+
+import pytest
+import asyncio
+import numpy as np
+from unittest.mock import AsyncMock, MagicMock, patch
+
+# Import des composants
+from src.core.orchestrator import DroneOrchestrator
+from src.core.controllers_robust_offsets import AcroCommand, AngularRates3D
+from src.utils.ibus_mapper import IBusCommand, AngularRates3D as MapperAngularRates3D
+from src.core.t265.poc import DroneStateT265, Translation3D, LinearVelocity3D, QuaternionXYZW
+
+
+class MockDroneState:
+    """État simulé du drone pour les tests"""
+    def __init__(self, x=0.0, y=0.0, z=0.0, vx=0.0, vy=0.0, vz=0.0, roll=0.0, pitch=0.0, yaw=0.0):
+        self.translation = Translation3D(x, y, z)
+        self.velocity = LinearVelocity3D(vx, vy, vz)
+        self.acceleration = LinearVelocity3D(0.0, 0.0, 0.0)
+        self.angular_velocity = AngularRates3D(0.0, 0.0, 0.0)
+        self.angular_acceleration = AngularRates3D(0.0, 0.0, 0.0)
+        self.rotation = QuaternionXYZW(0.0, 0.0, 0.0, 1.0)
+    
+    def euler_rpy(self):
+        return (0.0, 0.0, 0.0)  # roll, pitch, yaw
+
+
+@pytest.fixture
+def mock_t265():
+    """Mock de l'interface T265"""
+    mock = AsyncMock()
+    mock.get_state.return_value = MockDroneState()
+    mock.stop = AsyncMock()
+    return mock
+
+
+@pytest.fixture
+def mock_ibus_client():
+    """Mock du client iBus"""
+    mock = AsyncMock()
+    mock.start = AsyncMock()
+    mock.close = AsyncMock()
+    mock.is_server_healthy.return_value = True
+    mock.set_throttle = AsyncMock()
+    mock.set_roll = AsyncMock()
+    mock.set_pitch = AsyncMock()
+    mock.set_yaw = AsyncMock()
+    mock.reset_to_neutral = AsyncMock()
+    mock.emergency_stop = AsyncMock()
+    return mock
+
+
+@pytest.fixture
+def orchestrator(mock_t265, mock_ibus_client):
+    """Orchestrateur avec composants mockés"""
+    with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
+         patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+        
+        orchestrator = DroneOrchestrator(
+            target_position=(0.0, 0.0, 1.0),
+            target_yaw=0.0,
+            mass=1.0,
+            loop_rate_hz=10.0,  # Fréquence réduite pour les tests
+            enable_offset_estimation=True
+        )
+        
+        # Remplacer les composants par les mocks
+        orchestrator.t265 = mock_t265
+        orchestrator.ibus_client = mock_ibus_client
+        
+        return orchestrator
+
+
+class TestDroneOrchestrator:
+    """Tests de la classe DroneOrchestrator"""
+    
+    def test_initialization(self, orchestrator):
+        """Test de l'initialisation"""
+        assert orchestrator.target_position[2] == 1.0  # Z = 1m
+        assert orchestrator.target_yaw == 0.0
+        assert orchestrator.mass == 1.0
+        assert orchestrator.loop_rate_hz == 10.0
+        assert orchestrator.dt == 0.1
+        assert not orchestrator.armed
+        assert not orchestrator.running
+        assert orchestrator.loop_count == 0
+    
+    def test_set_target_position(self, orchestrator):
+        """Test du changement de position cible"""
+        orchestrator.set_target_position(1.0, 2.0, 3.0)
+        assert orchestrator.target_position[0] == 1.0
+        assert orchestrator.target_position[1] == 2.0
+        assert orchestrator.target_position[2] == 3.0
+    
+    def test_set_target_yaw(self, orchestrator):
+        """Test du changement de yaw cible"""
+        orchestrator.set_target_yaw(np.pi/2)  # 90°
+        assert orchestrator.target_yaw == np.pi/2
+    
+    def test_arm_disarm(self, orchestrator):
+        """Test de l'armement/désarmement"""
+        assert not orchestrator.is_armed()
+        
+        orchestrator.arm()
+        assert orchestrator.is_armed()
+        
+        orchestrator.disarm()
+        assert not orchestrator.is_armed()
+    
+    def test_convert_acro_to_mapper_format(self, orchestrator):
+        """Test de la conversion de format ACRO vers mapper"""
+        acro_cmd = AcroCommand(
+            thrust=10.0,
+            rates=AngularRates3D(p=0.1, q=0.2, r=0.3)
+        )
+        
+        result = orchestrator.convert_acro_to_mapper_format(acro_cmd)
+        
+        assert isinstance(result, MapperAngularRates3D)
+        assert result.roll == 0.1
+        assert result.pitch == 0.2
+        assert result.yaw == 0.3
+    
+    @pytest.mark.asyncio
+    async def test_start_stop(self, orchestrator):
+        """Test du démarrage et arrêt"""
+        # Démarrage
+        success = await orchestrator.start()
+        assert success
+        assert orchestrator.running
+        assert orchestrator.control_task is not None
+        
+        # Arrêt
+        await orchestrator.stop()
+        assert not orchestrator.running
+        assert orchestrator.control_task is None
+    
+    @pytest.mark.asyncio
+    async def test_emergency_stop(self, orchestrator):
+        """Test de l'arrêt d'urgence"""
+        orchestrator.arm()
+        assert orchestrator.is_armed()
+        
+        await orchestrator.emergency_stop()
+        assert not orchestrator.is_armed()
+        
+        # Vérifier que emergency_stop a été appelé
+        orchestrator.ibus_client.emergency_stop.assert_called_once()
+    
+    @pytest.mark.asyncio
+    async def test_send_ibus_command(self, orchestrator):
+        """Test de l'envoi de commande iBus"""
+        ibus_cmd = IBusCommand(
+            throttle_us=1500,
+            roll_us=1000,
+            pitch_us=1100,
+            yaw_us=1000
+        )
+        
+        success = await orchestrator.send_ibus_command(ibus_cmd)
+        assert success
+        
+        # Vérifier que les commandes ont été envoyées
+        orchestrator.ibus_client.set_throttle.assert_called_once_with(1500)
+        orchestrator.ibus_client.set_roll.assert_called_once_with(1000)
+        orchestrator.ibus_client.set_pitch.assert_called_once_with(1100)
+        orchestrator.ibus_client.set_yaw.assert_called_once_with(1000)
+    
+    @pytest.mark.asyncio
+    async def test_context_manager(self, mock_t265, mock_ibus_client):
+        """Test du context manager"""
+        with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
+             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+            
+            async with DroneOrchestrator(loop_rate_hz=10.0) as orchestrator:
+                assert orchestrator.running
+                assert orchestrator.control_task is not None
+            
+            # Vérifier que stop a été appelé
+            assert not orchestrator.running
+
+
+class TestOrchestratorIntegration:
+    """Tests d'intégration de l'orchestrateur"""
+    
+    @pytest.mark.asyncio
+    async def test_control_loop_simulation(self, mock_t265, mock_ibus_client):
+        """Test de simulation de la boucle de contrôle"""
+        # Créer un état simulé qui change
+        states = [
+            MockDroneState(0.0, 0.0, 0.5),   # Position initiale
+            MockDroneState(0.1, 0.0, 0.6),   # Légère dérive
+            MockDroneState(0.0, 0.0, 0.9),   # Approche de la cible
+        ]
+        
+        mock_t265.get_state.side_effect = states
+        
+        with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
+             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+            
+            orchestrator = DroneOrchestrator(
+                target_position=(0.0, 0.0, 1.0),
+                loop_rate_hz=10.0
+            )
+            orchestrator.t265 = mock_t265
+            orchestrator.ibus_client = mock_ibus_client
+            
+            # Démarrer
+            await orchestrator.start()
+            orchestrator.arm()
+            
+            # Laisser tourner quelques boucles
+            await asyncio.sleep(0.3)  # 3 boucles à 10Hz
+            
+            # Arrêter
+            await orchestrator.stop()
+            
+            # Vérifications
+            assert orchestrator.loop_count >= 2
+            assert mock_t265.get_state.call_count >= 2
+            
+            if orchestrator.loop_count > 0:
+                # Vérifier que des commandes ont été envoyées (mode armé)
+                assert mock_ibus_client.set_throttle.call_count > 0
+    
+    @pytest.mark.asyncio
+    async def test_disarmed_mode(self, mock_t265, mock_ibus_client):
+        """Test du mode désarmé"""
+        with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
+             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+            
+            orchestrator = DroneOrchestrator(loop_rate_hz=10.0)
+            orchestrator.t265 = mock_t265
+            orchestrator.ibus_client = mock_ibus_client
+            
+            # Démarrer sans armer
+            await orchestrator.start()
+            
+            # Laisser tourner quelques boucles
+            await asyncio.sleep(0.3)
+            
+            # Arrêter
+            await orchestrator.stop()
+            
+            # En mode désarmé, reset_to_neutral devrait être appelé
+            assert mock_ibus_client.reset_to_neutral.call_count > 0
+
+
+class TestOrchestratorPerformance:
+    """Tests de performance de l'orchestrateur"""
+    
+    @pytest.mark.asyncio
+    async def test_loop_timing(self, mock_t265, mock_ibus_client):
+        """Test du timing de la boucle"""
+        with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
+             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+            
+            orchestrator = DroneOrchestrator(loop_rate_hz=100.0)  # 100Hz
+            orchestrator.t265 = mock_t265
+            orchestrator.ibus_client = mock_ibus_client
+            
+            # Démarrer
+            await orchestrator.start()
+            
+            # Mesurer le temps pour 10 boucles
+            start_time = asyncio.get_event_loop().time()
+            await asyncio.sleep(0.1)  # 10 boucles à 100Hz
+            end_time = asyncio.get_event_loop().time()
+            
+            # Arrêter
+            await orchestrator.stop()
+            
+            # Vérifications
+            elapsed = end_time - start_time
+            expected_loops = 10
+            actual_loops = orchestrator.loop_count
+            
+            # Tolérance de ±5 boucles pour les variations de timing (très réaliste avec mocks)
+            assert abs(actual_loops - expected_loops) <= 5
+            
+            # Fréquence approximative
+            if elapsed > 0:
+                frequency = actual_loops / elapsed
+                assert 50 <= frequency <= 120  # Tolérance plus large pour les tests avec mocks
+
+
+if __name__ == "__main__":
+    # Exécution des tests
+    pytest.main([__file__, "-v"])

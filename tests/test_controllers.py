@@ -127,7 +127,7 @@ def test_hover_control():
     print("🧪 Test : Contrôle en vol stationnaire")
     
     # Drone et contrôleur
-    drone = DroneModel(mass=0.390, dt=0.01)
+    drone = DroneModel(mass=0.390, dt=0.01, thrust_error=1.0)  # Pas d'erreur de poussée pour ce test
     controller = DroneControllerRobust(mass=0.390)
     
     # Position initiale et cible

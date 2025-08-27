@@ -133,7 +133,7 @@ class DroneModel:
     Modèle physique du drone avec simulation des capteurs
     """
     
-    def __init__(self, mass=0.390, dt=0.01, enable_sensor_noise=True, enable_sensor_latency=True):
+    def __init__(self, mass=0.390, dt=0.01, enable_sensor_noise=True, enable_sensor_latency=True, thrust_error=0.8):
         """
         Initialise le modèle du drone
         
@@ -142,11 +142,15 @@ class DroneModel:
             dt: Pas de temps de simulation en secondes
             enable_sensor_noise: Active le bruit des capteurs
             enable_sensor_latency: Active la latence des capteurs
+            thrust_error: Facteur d'erreur sur la poussée (thrust_réel = thrust_commandé * thrust_error)
         """
         # Paramètres physiques
         self.mass = mass
         self.dt = dt
         self.g = 9.81  # Accélération gravitationnelle
+        
+        # Erreur sur la poussée (facteur multiplicatif)
+        self.thrust_error = thrust_error
         
         # Limites de poussée
         self.min_thrust = 0.0      # Poussée minimale en N
@@ -224,6 +228,24 @@ class DroneModel:
             yaw_offset: Offset de yaw en radians
         """
         self.angle_offsets = np.array([roll_offset, pitch_offset, yaw_offset], dtype=float)
+    
+    def set_thrust_error(self, thrust_error):
+        """
+        Définit l'erreur de poussée
+        
+        Args:
+            thrust_error: Facteur d'erreur sur la poussée (thrust_réel = thrust_commandé * thrust_error)
+        """
+        self.thrust_error = thrust_error
+    
+    def get_thrust_error(self):
+        """
+        Retourne l'erreur de poussée actuelle
+        
+        Returns:
+            float: Facteur d'erreur sur la poussée
+        """
+        return self.thrust_error
     
     def get_angle_offsets(self):
         """
@@ -307,6 +329,9 @@ class DroneModel:
         # Clipper la poussée entre min_thrust et max_thrust
         thrust = np.clip(thrust, self.min_thrust, self.max_thrust)
         
+        # Appliquer l'erreur de poussée (thrust_réel = thrust_commandé * thrust_error)
+        thrust_real = thrust * self.thrust_error
+        
         # Stocker l'état actuel dans l'historique
         current_state = {
             'translation': self.translation.copy(),
@@ -333,8 +358,8 @@ class DroneModel:
             [2*(q[0]*q[2]-q[1]*q[3]), 2*(q[1]*q[2]+q[0]*q[3]), 1-2*q[0]**2-2*q[1]**2]
         ])
         
-        # Force dans le repère monde
-        force_world = R @ np.array([0, 0, thrust])
+        # Force dans le repère monde (utiliser la poussée réelle)
+        force_world = R @ np.array([0, 0, thrust_real])
         
         # Accélération (incluant la gravité)
         self.acceleration = (force_world / self.mass) - np.array([0, 0, self.g])

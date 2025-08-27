@@ -36,28 +36,28 @@ def test_initialization():
 def test_hover_equilibrium():
     """Test que le drone reste stable en vol stationnaire"""
     print("🧪 Test : Équilibre en vol stationnaire")
-    
-    drone = DroneModel(mass=1.0, dt=0.01)
-    
+
+    drone = DroneModel(mass=1.0, dt=0.01, thrust_error=1.0)  # Pas d'erreur de poussée pour ce test
+
     # Placer le drone à 1m de hauteur
     drone.set_state(position=np.array([0.0, 0.0, 1.0]))
     initial_position = drone.translation.copy()
-    
+
     # Simuler le vol stationnaire (poussée = poids)
     thrust_hover = drone.mass * drone.g
     torques_zero = np.zeros(3)
-    
+
     # Simuler plusieurs étapes
     for _ in range(100):
         drone.step(thrust_hover, torques_zero)
-    
+
     # Vérifier que la position reste stable
     final_position = drone.translation
     position_drift = np.linalg.norm(final_position - initial_position)
-    
+
     print(f"   Dérive de position: {position_drift:.6f} m")
     assert position_drift < 0.01, f"Dérive trop importante: {position_drift} m"
-    
+
     print("✅ Test de vol stationnaire réussi")
 
 

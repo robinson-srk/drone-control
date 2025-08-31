@@ -252,7 +252,7 @@ async def arm_drone():
                 detail="Aucun orchestrateur en cours d'exécution"
             )
         
-        orchestrator.arm()
+        await orchestrator.arm()
         
         # Mettre à jour l'état de l'API
         update_api_state()
@@ -281,7 +281,7 @@ async def disarm_drone():
                 detail="Aucun orchestrateur en cours d'exécution"
             )
         
-        orchestrator.disarm()
+        await orchestrator.disarm()
         
         # Mettre à jour l'état de l'API
         update_api_state()

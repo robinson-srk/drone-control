@@ -75,14 +75,8 @@ class DroneOrchestrator:
         print("🚀 Démarrage de l'orchestrateur...")
         
         try:
-            # Initialisation des composants
-            await self.ibus_client.start()
-            
-            # Vérification de la connexion iBus
-            if await self.ibus_client.is_server_healthy():
-                print("✅ Serveur iBus connecté")
-            else:
-                print("⚠️  Serveur iBus non accessible, mode simulation")
+            # Initialisation des composants (iBus sera connecté seulement quand armé)
+            print("📡 iBus sera connecté quand le drone sera armé")
             
             # Test de connexion T265
             try:
@@ -152,14 +146,30 @@ class DroneOrchestrator:
         self.target_yaw = yaw_rad
         print(f"🎯 Nouveau yaw cible: {np.degrees(yaw_rad):.1f}°")
     
-    def arm(self):
+    async def arm(self):
         """Arme le drone pour le vol"""
-        self.armed = True
-        print("🔓 Drone armé - Prêt au vol")
+        try:
+            # Établir la connexion iBus seulement quand armé
+            await self.ibus_client.start()
+            if await self.ibus_client.is_server_healthy():
+                print("✅ Serveur iBus connecté")
+            else:
+                print("⚠️  Serveur iBus non accessible, mode simulation")
+            
+            self.armed = True
+            print("🔓 Drone armé - Prêt au vol")
+        except Exception as e:
+            print(f"❌ Erreur lors de l'armement: {e}")
+            self.armed = False
     
-    def disarm(self):
+    async def disarm(self):
         """Désarme le drone"""
         self.armed = False
+        try:
+            await self.ibus_client.close()
+            print("📡 Connexion iBus fermée")
+        except Exception as e:
+            print(f"⚠️  Erreur lors de la fermeture iBus: {e}")
         print("🔒 Drone désarmé")
     
     def is_armed(self) -> bool:
@@ -255,14 +265,12 @@ class DroneOrchestrator:
                     loop_time = time.time() - loop_start
                     self.print_status(acro_cmd, ibus_cmd, current_state, loop_time)
                 else:
-                    # Mode désarmé - commandes neutres
-                    await self.ibus_client.reset_to_neutral()
-                    
+                    # Mode désarmé - pas de commandes iBus
                     # Affichage du statut (sans commandes)
                     loop_time = time.time() - loop_start
                     if self.loop_count % self.print_interval == 0:
                         pos = current_state.translation
-                        print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: 🔒 (Mode neutre)")
+                        print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: 🔒 (Mode surveillance)")
                         print(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
                         print(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
                 

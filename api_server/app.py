@@ -6,6 +6,7 @@ API Flask asynchrone pour commander l'orchestrateur de drone
 import asyncio
 import json
 import logging
+import threading
 from typing import Dict, Any, Optional
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -40,6 +41,8 @@ CORS(app)  # Permettre les requêtes CORS
 # Variable globale pour l'orchestrateur
 orchestrator: Optional[DroneOrchestrator] = None
 orchestrator_task: Optional[asyncio.Task] = None
+orchestrator_loop: Optional[asyncio.AbstractEventLoop] = None
+orchestrator_thread: Optional[threading.Thread] = None
 
 # Configuration par défaut
 DEFAULT_CONFIG = {
@@ -65,6 +68,48 @@ api_state = {
 def get_orchestrator() -> Optional[DroneOrchestrator]:
     """Récupère l'instance de l'orchestrateur"""
     return orchestrator
+
+
+def start_orchestrator_loop():
+    """Démarre la boucle asyncio dans un thread séparé"""
+    global orchestrator_loop
+    
+    def run_loop():
+        global orchestrator_loop
+        orchestrator_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(orchestrator_loop)
+        orchestrator_loop.run_forever()
+    
+    orchestrator_thread = threading.Thread(target=run_loop, daemon=True)
+    orchestrator_thread.start()
+    
+    # Attendre que la boucle soit prête
+    import time
+    time.sleep(0.1)
+
+
+def stop_orchestrator_loop():
+    """Arrête la boucle asyncio"""
+    global orchestrator_loop, orchestrator_thread
+    
+    if orchestrator_loop and orchestrator_loop.is_running():
+        orchestrator_loop.call_soon_threadsafe(orchestrator_loop.stop)
+        if orchestrator_thread:
+            orchestrator_thread.join(timeout=2)
+    
+    orchestrator_loop = None
+    orchestrator_thread = None
+
+
+def run_async_in_loop(coro):
+    """Exécute une coroutine dans la boucle asyncio"""
+    global orchestrator_loop
+    
+    if not orchestrator_loop:
+        start_orchestrator_loop()
+    
+    future = asyncio.run_coroutine_threadsafe(coro, orchestrator_loop)
+    return future.result(timeout=10)  # Timeout de 10 secondes
 
 
 def update_api_state():
@@ -142,21 +187,23 @@ def start_orchestrator():
             ibus_server_url=final_config["ibus_server_url"]
         )
         
-        # Démarrer l'orchestrateur dans une tâche asyncio
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        async def start_orchestrator_async():
-            try:
-                success = await orchestrator.start()
-                if success:
-                    logger.info("Orchestrateur démarré avec succès")
-                else:
-                    logger.error("Échec du démarrage de l'orchestrateur")
-            except Exception as e:
-                logger.error(f"Erreur lors du démarrage: {e}")
-        
-        orchestrator_task = asyncio.create_task(start_orchestrator_async())
+        # Démarrer l'orchestrateur dans la boucle asyncio séparée
+        try:
+            success = run_async_in_loop(orchestrator.start())
+            if success:
+                logger.info("Orchestrateur démarré avec succès")
+            else:
+                logger.error("Échec du démarrage de l'orchestrateur")
+                return jsonify({
+                    "success": False,
+                    "error": "Échec du démarrage de l'orchestrateur"
+                }), 500
+        except Exception as e:
+            logger.error(f"Erreur lors du démarrage: {e}")
+            return jsonify({
+                "success": False,
+                "error": str(e)
+            }), 500
         
         # Mettre à jour l'état de l'API
         update_api_state()
@@ -195,20 +242,15 @@ def stop_orchestrator():
             }), 400
         
         # Arrêter l'orchestrateur
-        loop = asyncio.get_event_loop()
-        
-        async def stop_orchestrator_async():
-            try:
-                await orchestrator.stop()
-                logger.info("Orchestrateur arrêté avec succès")
-            except Exception as e:
-                logger.error(f"Erreur lors de l'arrêt: {e}")
-        
-        # Créer une tâche pour arrêter l'orchestrateur
-        stop_task = asyncio.create_task(stop_orchestrator_async())
-        
-        # Attendre que l'arrêt soit terminé
-        loop.run_until_complete(stop_task)
+        try:
+            run_async_in_loop(orchestrator.stop())
+            logger.info("Orchestrateur arrêté avec succès")
+        except Exception as e:
+            logger.error(f"Erreur lors de l'arrêt: {e}")
+            return jsonify({
+                "success": False,
+                "error": str(e)
+            }), 500
         
         # Nettoyer
         orchestrator = None
@@ -343,20 +385,15 @@ def emergency_stop():
             }), 400
         
         # Arrêt d'urgence
-        loop = asyncio.get_event_loop()
-        
-        async def emergency_stop_async():
-            try:
-                await orchestrator.emergency_stop()
-                logger.info("Arrêt d'urgence exécuté")
-            except Exception as e:
-                logger.error(f"Erreur lors de l'arrêt d'urgence: {e}")
-        
-        # Créer une tâche pour l'arrêt d'urgence
-        emergency_task = asyncio.create_task(emergency_stop_async())
-        
-        # Attendre que l'arrêt d'urgence soit terminé
-        loop.run_until_complete(emergency_task)
+        try:
+            run_async_in_loop(orchestrator.emergency_stop())
+            logger.info("Arrêt d'urgence exécuté")
+        except Exception as e:
+            logger.error(f"Erreur lors de l'arrêt d'urgence: {e}")
+            return jsonify({
+                "success": False,
+                "error": str(e)
+            }), 500
         
         # Mettre à jour l'état de l'API
         update_api_state()

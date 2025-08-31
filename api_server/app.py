@@ -34,7 +34,7 @@ except ImportError as e:
     DroneOrchestrator = None
 
 # Création de l'application Flask
-app = Flask(__name__)
+app = Flask(__name__, static_folder='static', static_url_path='')
 CORS(app)  # Permettre les requêtes CORS
 
 # Variable globale pour l'orchestrateur
@@ -432,6 +432,11 @@ def update_config():
             "error": str(e)
         }), 500
 
+
+@app.route('/')
+def index():
+    """Page d'accueil - interface web"""
+    return app.send_static_file('index.html')
 
 @app.errorhandler(404)
 def not_found(error):

@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🚁 Orchestrateur de Drone</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 1.1em;
+        }
+
+        .content {
+            padding: 30px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 25px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.08);
+            border: 1px solid #e1e8ed;
+        }
+
+        .card h3 {
+            color: #2c3e50;
+            margin-bottom: 20px;
+            font-size: 1.3em;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+
+        .status-running { background: #27ae60; }
+        .status-stopped { background: #e74c3c; }
+        .status-armed { background: #f39c12; }
+
+        .button-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            text-decoration: none;
+            display: inline-block;
+            text-align: center;
+        }
+
+        .btn-primary {
+            background: #3498db;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #2980b9;
+            transform: translateY(-2px);
+        }
+
+        .btn-success {
+            background: #27ae60;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #229954;
+            transform: translateY(-2px);
+        }
+
+        .btn-danger {
+            background: #e74c3c;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #c0392b;
+            transform: translateY(-2px);
+        }
+
+        .btn-warning {
+            background: #f39c12;
+            color: white;
+        }
+
+        .btn-warning:hover {
+            background: #e67e22;
+            transform: translateY(-2px);
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #2c3e50;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e1e8ed;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: border-color 0.3s ease;
+        }
+
+        .form-group input:focus {
+            outline: none;
+            border-color: #3498db;
+        }
+
+        .status-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+
+        .status-item {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #3498db;
+        }
+
+        .status-item h4 {
+            color: #2c3e50;
+            margin-bottom: 5px;
+            font-size: 0.9em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .status-item .value {
+            font-size: 1.2em;
+            font-weight: 600;
+            color: #34495e;
+        }
+
+        .logs {
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 20px;
+            border-radius: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .log-entry {
+            margin-bottom: 5px;
+            padding: 5px 0;
+            border-bottom: 1px solid #34495e;
+        }
+
+        .log-time {
+            color: #95a5a6;
+        }
+
+        .log-level {
+            font-weight: bold;
+        }
+
+        .log-level.INFO { color: #3498db; }
+        .log-level.ERROR { color: #e74c3c; }
+        .log-level.SUCCESS { color: #27ae60; }
+
+        .alert {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        @media (max-width: 768px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .button-group {
+                flex-direction: column;
+            }
+            
+            .btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚁 Orchestrateur de Drone</h1>
+            <p>Interface de contrôle pour l'orchestrateur de drone</p>
+        </div>
+
+        <div class="content">
+            <!-- Alertes -->
+            <div id="alert" class="alert"></div>
+
+            <!-- Statut en temps réel -->
+            <div class="card">
+                <h3>📊 Statut en Temps Réel</h3>
+                <div class="status-grid">
+                    <div class="status-item">
+                        <h4>Statut Orchestrateur</h4>
+                        <div class="value">
+                            <span class="status-indicator" id="status-indicator"></span>
+                            <span id="orchestrator-status">Arrêté</span>
+                        </div>
+                    </div>
+                    <div class="status-item">
+                        <h4>État Drone</h4>
+                        <div class="value">
+                            <span class="status-indicator" id="armed-indicator"></span>
+                            <span id="drone-armed">Désarmé</span>
+                        </div>
+                    </div>
+                    <div class="status-item">
+                        <h4>Boucles Exécutées</h4>
+                        <div class="value" id="loop-count">0</div>
+                    </div>
+                    <div class="status-item">
+                        <h4>Temps Actif</h4>
+                        <div class="value" id="uptime">0.00s</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contrôles -->
+            <div class="grid">
+                <!-- Contrôle de l'orchestrateur -->
+                <div class="card">
+                    <h3>🎮 Contrôle de l'Orchestrateur</h3>
+                    <div class="button-group">
+                        <button class="btn btn-success" onclick="startOrchestrator()" id="start-btn">
+                            ▶️ Démarrer
+                        </button>
+                        <button class="btn btn-danger" onclick="stopOrchestrator()" id="stop-btn">
+                            ⏹️ Arrêter
+                        </button>
+                        <button class="btn btn-warning" onclick="emergencyStop()" id="emergency-btn">
+                            🚨 Arrêt d'urgence
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Contrôle du drone -->
+                <div class="card">
+                    <h3>🚁 Contrôle du Drone</h3>
+                    <div class="button-group">
+                        <button class="btn btn-success" onclick="armDrone()" id="arm-btn">
+                            🔓 Armer
+                        </button>
+                        <button class="btn btn-danger" onclick="disarmDrone()" id="disarm-btn">
+                            🔒 Désarmer
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Configuration de la cible -->
+                <div class="card">
+                    <h3>🎯 Configuration de la Cible</h3>
+                    <div class="form-group">
+                        <label for="target-x">Position X (m):</label>
+                        <input type="number" id="target-x" value="0.0" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label for="target-y">Position Y (m):</label>
+                        <input type="number" id="target-y" value="0.0" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label for="target-z">Position Z (m):</label>
+                        <input type="number" id="target-z" value="1.0" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label for="target-yaw">Yaw (rad):</label>
+                        <input type="number" id="target-yaw" value="0.0" step="0.1">
+                    </div>
+                    <button class="btn btn-primary" onclick="setTarget()">
+                        🎯 Définir Cible
+                    </button>
+                </div>
+
+                <!-- Configuration -->
+                <div class="card">
+                    <h3>⚙️ Configuration</h3>
+                    <div class="form-group">
+                        <label for="mass">Masse (kg):</label>
+                        <input type="number" id="mass" value="1.0" step="0.1" min="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label for="loop-rate">Fréquence (Hz):</label>
+                        <input type="number" id="loop-rate" value="100.0" step="1" min="10" max="200">
+                    </div>
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="offset-estimation" checked>
+                            Estimation d'offset
+                        </label>
+                    </div>
+                    <button class="btn btn-primary" onclick="updateConfig()">
+                        💾 Mettre à Jour
+                    </button>
+                </div>
+            </div>
+
+            <!-- Logs -->
+            <div class="card">
+                <h3>📝 Logs</h3>
+                <div class="logs" id="logs">
+                    <div class="log-entry">
+                        <span class="log-time">[19:00:00]</span>
+                        <span class="log-level INFO">INFO:</span>
+                        <span>Interface web démarrée</span>
+                    </div>
+                </div>
+                <div style="margin-top: 10px;">
+                    <button class="btn btn-primary" onclick="clearLogs()">
+                        🗑️ Effacer les Logs
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const API_BASE_URL = '/api';
+        const REFRESH_INTERVAL = 1000; // ms
+
+        // Variables d'état
+        let statusInterval;
+        let isConnected = false;
+
+        // Initialisation
+        document.addEventListener('DOMContentLoaded', function() {
+            log('Interface web démarrée', 'INFO');
+            startStatusRefresh();
+            testConnection();
+        });
+
+        // Test de connexion
+        async function testConnection() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/health`);
+                if (response.ok) {
+                    isConnected = true;
+                    log('API connectée et fonctionnelle', 'SUCCESS');
+                    updateButtonStates();
+                } else {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+            } catch (error) {
+                isConnected = false;
+                log(`Erreur de connexion à l'API: ${error.message}`, 'ERROR');
+                updateButtonStates();
+            }
+        }
+
+        // Mise à jour du statut
+        async function updateStatus() {
+            if (!isConnected) return;
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/status`);
+                if (response.ok) {
+                    const data = await response.json();
+                    updateStatusDisplay(data);
+                }
+            } catch (error) {
+                log(`Erreur lors de la mise à jour du statut: ${error.message}`, 'ERROR');
+            }
+        }
+
+        // Affichage du statut
+        function updateStatusDisplay(data) {
+            // Statut de l'orchestrateur
+            const status = data.status || 'stopped';
+            document.getElementById('orchestrator-status').textContent = 
+                status === 'running' ? 'En cours' : 'Arrêté';
+            
+            const statusIndicator = document.getElementById('status-indicator');
+            statusIndicator.className = 'status-indicator ' + 
+                (status === 'running' ? 'status-running' : 'status-stopped');
+
+            // État du drone
+            const armed = data.armed || false;
+            document.getElementById('drone-armed').textContent = 
+                armed ? 'Armé' : 'Désarmé';
+            
+            const armedIndicator = document.getElementById('armed-indicator');
+            armedIndicator.className = 'status-indicator ' + 
+                (armed ? 'status-armed' : 'status-stopped');
+
+            // Autres informations
+            document.getElementById('loop-count').textContent = data.loop_count || 0;
+            document.getElementById('uptime').textContent = 
+                `${(data.uptime || 0).toFixed(2)}s`;
+
+            // Mise à jour des boutons
+            updateButtonStates(status, armed);
+        }
+
+        // Mise à jour des états des boutons
+        function updateButtonStates(status = 'stopped', armed = false) {
+            const startBtn = document.getElementById('start-btn');
+            const stopBtn = document.getElementById('stop-btn');
+            const armBtn = document.getElementById('arm-btn');
+            const disarmBtn = document.getElementById('disarm-btn');
+
+            startBtn.disabled = !isConnected || status === 'running';
+            stopBtn.disabled = !isConnected || status === 'stopped';
+            armBtn.disabled = !isConnected || status === 'stopped' || armed;
+            disarmBtn.disabled = !isConnected || status === 'stopped' || !armed;
+        }
+
+        // Démarrage de l'orchestrateur
+        async function startOrchestrator() {
+            try {
+                const config = getConfigFromForm();
+                const response = await fetch(`${API_BASE_URL}/start`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+
+                if (response.ok) {
+                    log('Orchestrateur démarré avec succès', 'SUCCESS');
+                    showAlert('Orchestrateur démarré avec succès', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors du démarrage: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors du démarrage: ${error.message}`, 'error');
+            }
+        }
+
+        // Arrêt de l'orchestrateur
+        async function stopOrchestrator() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/stop`, {
+                    method: 'POST'
+                });
+
+                if (response.ok) {
+                    log('Orchestrateur arrêté avec succès', 'SUCCESS');
+                    showAlert('Orchestrateur arrêté avec succès', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de l'arrêt: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de l'arrêt: ${error.message}`, 'error');
+            }
+        }
+
+        // Arrêt d'urgence
+        async function emergencyStop() {
+            if (!confirm('Êtes-vous sûr de vouloir effectuer un arrêt d\'urgence ?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/emergency_stop`, {
+                    method: 'POST'
+                });
+
+                if (response.ok) {
+                    log('Arrêt d\'urgence exécuté', 'SUCCESS');
+                    showAlert('Arrêt d\'urgence exécuté', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de l'arrêt d'urgence: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de l'arrêt d'urgence: ${error.message}`, 'error');
+            }
+        }
+
+        // Armement du drone
+        async function armDrone() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/arm`, {
+                    method: 'POST'
+                });
+
+                if (response.ok) {
+                    log('Drone armé', 'SUCCESS');
+                    showAlert('Drone armé', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de l'armement: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de l'armement: ${error.message}`, 'error');
+            }
+        }
+
+        // Désarmement du drone
+        async function disarmDrone() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/disarm`, {
+                    method: 'POST'
+                });
+
+                if (response.ok) {
+                    log('Drone désarmé', 'SUCCESS');
+                    showAlert('Drone désarmé', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors du désarmement: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors du désarmement: ${error.message}`, 'error');
+            }
+        }
+
+        // Définition de la cible
+        async function setTarget() {
+            try {
+                const position = [
+                    parseFloat(document.getElementById('target-x').value),
+                    parseFloat(document.getElementById('target-y').value),
+                    parseFloat(document.getElementById('target-z').value)
+                ];
+                const yaw = parseFloat(document.getElementById('target-yaw').value);
+
+                const targetData = { position, yaw };
+                const response = await fetch(`${API_BASE_URL}/target`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(targetData)
+                });
+
+                if (response.ok) {
+                    log(`Cible définie: position=${position}, yaw=${yaw}`, 'SUCCESS');
+                    showAlert('Cible définie avec succès', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de la définition de la cible: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de la définition de la cible: ${error.message}`, 'error');
+            }
+        }
+
+        // Mise à jour de la configuration
+        async function updateConfig() {
+            try {
+                const config = {
+                    mass: parseFloat(document.getElementById('mass').value),
+                    loop_rate_hz: parseFloat(document.getElementById('loop-rate').value),
+                    enable_offset_estimation: document.getElementById('offset-estimation').checked
+                };
+
+                const response = await fetch(`${API_BASE_URL}/config`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+
+                if (response.ok) {
+                    log('Configuration mise à jour', 'SUCCESS');
+                    showAlert('Configuration mise à jour avec succès', 'success');
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de la mise à jour: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de la mise à jour: ${error.message}`, 'error');
+            }
+        }
+
+        // Récupération de la configuration depuis le formulaire
+        function getConfigFromForm() {
+            return {
+                target_position: [
+                    parseFloat(document.getElementById('target-x').value),
+                    parseFloat(document.getElementById('target-y').value),
+                    parseFloat(document.getElementById('target-z').value)
+                ],
+                target_yaw: parseFloat(document.getElementById('target-yaw').value),
+                mass: parseFloat(document.getElementById('mass').value),
+                loop_rate_hz: parseFloat(document.getElementById('loop-rate').value),
+                enable_offset_estimation: document.getElementById('offset-estimation').checked,
+                ibus_server_url: "http://localhost:5000"
+            };
+        }
+
+        // Gestion des logs
+        function log(message, level = 'INFO') {
+            const logsContainer = document.getElementById('logs');
+            const timestamp = new Date().toLocaleTimeString();
+            
+            const logEntry = document.createElement('div');
+            logEntry.className = 'log-entry';
+            logEntry.innerHTML = `
+                <span class="log-time">[${timestamp}]</span>
+                <span class="log-level ${level}">${level}:</span>
+                <span>${message}</span>
+            `;
+            
+            logsContainer.appendChild(logEntry);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+
+            // Limiter le nombre de logs
+            const entries = logsContainer.querySelectorAll('.log-entry');
+            if (entries.length > 100) {
+                entries[0].remove();
+            }
+        }
+
+        // Effacement des logs
+        function clearLogs() {
+            document.getElementById('logs').innerHTML = '';
+            log('Logs effacés', 'INFO');
+        }
+
+        // Affichage des alertes
+        function showAlert(message, type) {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.className = `alert alert-${type}`;
+            alert.style.display = 'block';
+
+            setTimeout(() => {
+                alert.style.display = 'none';
+            }, 5000);
+        }
+
+        // Démarrage de la surveillance du statut
+        function startStatusRefresh() {
+            updateStatus();
+            statusInterval = setInterval(updateStatus, REFRESH_INTERVAL);
+        }
+
+        // Nettoyage à la fermeture
+        window.addEventListener('beforeunload', function() {
+            if (statusInterval) {
+                clearInterval(statusInterval);
+            }
+        });
+    </script>
+</body>
+</html>

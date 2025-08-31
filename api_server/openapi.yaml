@@ -1,0 +1,492 @@
+openapi: 3.0.3
+info:
+  title: API Orchestrateur de Drone
+  description: |
+    API REST asynchrone pour commander l'orchestrateur de drone.
+    Permet de démarrer/arrêter l'orchestrateur, armer/désarmer le drone,
+    définir des cibles et gérer la configuration.
+  version: 1.0.0
+  contact:
+    name: Support Drone Orchestrator
+    email: support@drone-orchestrator.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:5001
+    description: Serveur de développement local
+  - url: http://0.0.0.0:5001
+    description: Serveur de production
+
+tags:
+  - name: Health
+    description: Endpoints de vérification de santé
+  - name: Orchestrator
+    description: Gestion de l'orchestrateur (start/stop)
+  - name: Drone Control
+    description: Contrôle du drone (arm/disarm)
+  - name: Target
+    description: Gestion des cibles de position
+  - name: Configuration
+    description: Configuration de l'orchestrateur
+  - name: Emergency
+    description: Contrôles d'urgence
+
+paths:
+  /api/health:
+    get:
+      tags:
+        - Health
+      summary: Vérification de l'état de santé
+      description: Vérifie que l'API est opérationnelle
+      responses:
+        "200":
+          description: API en bonne santé
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+                  service:
+                    type: string
+                    example: "drone-orchestrator-api"
+                  version:
+                    type: string
+                    example: "1.0.0"
+
+  /api/status:
+    get:
+      tags:
+        - Orchestrator
+      summary: État de l'orchestrateur
+      description: Récupère l'état actuel de l'orchestrateur et du drone
+      responses:
+        "200":
+          description: État récupéré avec succès
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrchestratorStatus"
+
+  /api/start:
+    post:
+      tags:
+        - Orchestrator
+      summary: Démarrer l'orchestrateur
+      description: Démarre l'orchestrateur avec la configuration spécifiée
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartConfig"
+      responses:
+        "200":
+          description: Orchestrateur démarré avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Orchestrateur démarré"
+                  config:
+                    $ref: "#/components/schemas/StartConfig"
+        "400":
+          description: Orchestrateur déjà en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/stop:
+    post:
+      tags:
+        - Orchestrator
+      summary: Arrêter l'orchestrateur
+      description: Arrête l'orchestrateur en cours d'exécution
+      responses:
+        "200":
+          description: Orchestrateur arrêté avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Orchestrateur arrêté"
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/arm:
+    post:
+      tags:
+        - Drone Control
+      summary: Armer le drone
+      description: Arme le drone pour permettre le vol
+      responses:
+        "200":
+          description: Drone armé avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Drone armé"
+                  armed:
+                    type: boolean
+                    example: true
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/disarm:
+    post:
+      tags:
+        - Drone Control
+      summary: Désarmer le drone
+      description: Désarme le drone pour arrêter le vol
+      responses:
+        "200":
+          description: Drone désarmé avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Drone désarmé"
+                  armed:
+                    type: boolean
+                    example: false
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/target:
+    post:
+      tags:
+        - Target
+      summary: Définir la cible
+      description: Définit la position cible et/ou l'orientation cible
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetConfig"
+      responses:
+        "200":
+          description: Cible mise à jour avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Cible mise à jour"
+                  target_position:
+                    type: array
+                    items:
+                      type: number
+                    example: [0.0, 0.0, 1.0]
+                  target_yaw:
+                    type: number
+                    example: 0.0
+        "400":
+          description: Données invalides ou orchestrateur non démarré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/emergency_stop:
+    post:
+      tags:
+        - Emergency
+      summary: Arrêt d'urgence
+      description: Exécute un arrêt d'urgence du drone
+      responses:
+        "200":
+          description: Arrêt d'urgence exécuté avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Arrêt d'urgence exécuté"
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/config:
+    get:
+      tags:
+        - Configuration
+      summary: Récupérer la configuration
+      description: Récupère la configuration actuelle de l'orchestrateur
+      responses:
+        "200":
+          description: Configuration récupérée avec succès
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartConfig"
+
+    put:
+      tags:
+        - Configuration
+      summary: Mettre à jour la configuration
+      description: Met à jour la configuration de l'orchestrateur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfigUpdate"
+      responses:
+        "200":
+          description: Configuration mise à jour avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Configuration mise à jour"
+                  config:
+                    $ref: "#/components/schemas/StartConfig"
+        "400":
+          description: Données invalides ou orchestrateur non démarré
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur interne du serveur
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    OrchestratorStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [stopped, running]
+          description: État de l'orchestrateur
+          example: "running"
+        armed:
+          type: boolean
+          description: État d'armement du drone
+          example: false
+        target_position:
+          type: array
+          items:
+            type: number
+          description: Position cible [x, y, z] en mètres
+          example: [0.0, 0.0, 1.0]
+        target_yaw:
+          type: number
+          description: Orientation cible (yaw) en radians
+          example: 0.0
+        loop_count:
+          type: integer
+          description: Nombre de boucles de contrôle exécutées
+          example: 1250
+        uptime:
+          type: number
+          description: Temps de fonctionnement en secondes
+          example: 12.5
+      required:
+        - status
+        - armed
+        - target_position
+        - target_yaw
+        - loop_count
+        - uptime
+
+    StartConfig:
+      type: object
+      properties:
+        target_position:
+          type: array
+          items:
+            type: number
+          description: Position cible [x, y, z] en mètres
+          example: [0.0, 0.0, 1.0]
+        target_yaw:
+          type: number
+          description: Orientation cible (yaw) en radians
+          example: 0.0
+        mass:
+          type: number
+          description: Masse du drone en kg
+          example: 1.0
+        loop_rate_hz:
+          type: number
+          description: Fréquence de la boucle de contrôle en Hz
+          example: 100.0
+        enable_offset_estimation:
+          type: boolean
+          description: Active l'estimation d'offset d'angle
+          example: true
+        ibus_server_url:
+          type: string
+          description: URL du serveur iBus
+          example: "http://localhost:5000"
+      required:
+        - target_position
+        - target_yaw
+        - mass
+        - loop_rate_hz
+        - enable_offset_estimation
+        - ibus_server_url
+
+    TargetConfig:
+      type: object
+      properties:
+        position:
+          type: array
+          items:
+            type: number
+          description: Position cible [x, y, z] en mètres
+          example: [1.0, 0.0, 2.0]
+        yaw:
+          type: number
+          description: Orientation cible (yaw) en radians
+          example: 1.57
+      required: false
+
+    ConfigUpdate:
+      type: object
+      properties:
+        mass:
+          type: number
+          description: Nouvelle masse du drone en kg
+          example: 1.2
+        loop_rate_hz:
+          type: number
+          description: Nouvelle fréquence de la boucle de contrôle en Hz
+          example: 120.0
+        enable_offset_estimation:
+          type: boolean
+          description: Nouvel état de l'estimation d'offset d'angle
+          example: false
+      required: false
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+          description: Description de l'erreur
+          example: "Orchestrateur déjà en cours d'exécution"
+      required:
+        - success
+        - error
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Clé API pour l'authentification
+
+security:
+  - ApiKeyAuth: []
+
+# Informations supplémentaires
+externalDocs:
+  description: Documentation complète de l'orchestrateur
+  url: https://github.com/your-repo/drone-orchestrator
+

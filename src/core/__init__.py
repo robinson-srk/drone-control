@@ -3,7 +3,7 @@
 Module core du drone
 """
 
-from .drone_model import (
+from core.drone_model import (
     DroneModel,
     DroneStateT265,
     Translation3D,
@@ -13,7 +13,7 @@ from .drone_model import (
     AngularAcceleration3D,
     QuaternionXYZW
 )
-from .controllers_robust_offsets import DroneControllerRobust, PIDController
+from core.controllers_robust_offsets import DroneControllerRobust, PIDController
 
 __all__ = [
     # Core classes

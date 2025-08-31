@@ -12,10 +12,10 @@ from typing import Optional, Tuple
 import numpy as np
 
 # Import des composants
-from .t265.t265_interface import T265Async
-from .controllers_robust_offsets import DroneControllerRobust, AcroCommand
-from ..utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
-from ..utils.ibus_client import IBusClient, IBusChannelValues
+from core.t265.t265_interface import T265Async
+from core.controllers_robust_offsets import DroneControllerRobust, AcroCommand
+from utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
+from utils.ibus_client import IBusClient, IBusChannelValues
 
 
 class DroneOrchestrator:

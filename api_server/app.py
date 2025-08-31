@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import threading
+import time
 from typing import Dict, Any, Optional
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -123,7 +124,7 @@ def update_api_state():
             "target_position": orchestrator.target_position.tolist(),
             "target_yaw": orchestrator.target_yaw,
             "loop_count": orchestrator.loop_count,
-            "uptime": orchestrator.start_time and (asyncio.get_event_loop().time() - orchestrator.start_time) or 0.0
+            "uptime": orchestrator.start_time and (time.time() - orchestrator.start_time) or 0.0
         })
     else:
         api_state.update({

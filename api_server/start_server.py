@@ -11,41 +11,41 @@ import time
 def check_dependencies():
     """Vérifie que les dépendances sont installées"""
     try:
-        import flask
-        import flask_cors
-        print("✅ Dépendances Flask installées")
+        import fastapi
+        import uvicorn
+        print("✅ Dépendances FastAPI installées")
         return True
     except ImportError as e:
         print(f"❌ Dépendance manquante: {e}")
-        print("💡 Installez les dépendances avec: pip install -r requirements.txt")
+        print("💡 Installez les dépendances avec: pip install fastapi uvicorn")
         return False
 
 def start_server():
-    """Démarre le serveur Flask"""
-    print("🚀 Démarrage de l'API Flask pour l'orchestrateur de drone")
+    """Démarre le serveur FastAPI"""
+    print("🚀 Démarrage de l'API FastAPI pour l'orchestrateur de drone")
     print("=" * 60)
     
     # Vérifier les dépendances
     if not check_dependencies():
         return False
     
-    # Vérifier que le fichier app.py existe
-    if not os.path.exists("app.py"):
-        print("❌ Fichier app.py non trouvé")
+    # Vérifier que le fichier async_app.py existe
+    if not os.path.exists("async_app.py"):
+        print("❌ Fichier async_app.py non trouvé")
         print("💡 Assurez-vous d'être dans le répertoire api_server")
         return False
     
     print("📋 Configuration du serveur:")
     print("   Host: 0.0.0.0")
     print("   Port: 5001")
-    print("   Debug: True")
-    print("   CORS: Activé")
+    print("   Framework: FastAPI")
+    print("   Mode: Asynchrone")
     print()
     
     try:
         # Démarrer le serveur
         print("🔄 Démarrage du serveur...")
-        subprocess.run([sys.executable, "app.py"], check=True)
+        subprocess.run([sys.executable, "async_app.py"], check=True)
         
     except KeyboardInterrupt:
         print("\n⏹️  Arrêt demandé par l'utilisateur")

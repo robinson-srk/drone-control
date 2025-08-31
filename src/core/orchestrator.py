@@ -84,10 +84,27 @@ class DroneOrchestrator:
             else:
                 print("⚠️  Serveur iBus non accessible, mode simulation")
             
+            # Test de connexion T265
+            try:
+                print("🔌 Test de connexion T265...")
+                test_state = await self.t265.get_state()
+                pos = test_state.translation
+                print(f"✅ T265 connectée ! Position initiale: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+            except Exception as e:
+                print(f"❌ Erreur T265: {e}")
+            
             # Démarrage de la boucle de contrôle
             self.running = True
             self.start_time = time.time()
-            self.control_task = asyncio.create_task(self._control_loop())
+            # Créer une nouvelle boucle d'événements pour ce thread
+            try:
+                loop = asyncio.get_event_loop()
+            except RuntimeError:
+                # Si pas de boucle dans ce thread, en créer une nouvelle
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+            
+            self.control_task = loop.create_task(self._control_loop())
             
             print("✅ Orchestrateur démarré")
             return True
@@ -208,6 +225,12 @@ class DroneOrchestrator:
             try:
                 # 1. Lecture de l'état T265
                 current_state = await self.t265.get_state()
+                
+                # Affichage des positions T265 (toutes les 50 boucles = 0.5s à 100Hz)
+                if self.loop_count % 50 == 0:
+                    pos = current_state.translation
+                    vel = current_state.velocity
+                    print(f"📡 T265 - Position: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m | Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
                 
                 # 2. Calcul de la commande de contrôle (seulement si armé)
                 if self.armed:

@@ -2,6 +2,7 @@
 import math
 import numpy as np
 from dataclasses import dataclass, field
+from typing import Union
 from numpy.typing import NDArray
 
 @dataclass
@@ -233,7 +234,7 @@ class DroneControllerRobust(DroneController):
         self.estimated_angle_offset[:] = 0.0
         self.offset_history.clear()
 
-    def estimate_angle_offset(self, perceived_angles: np.ndarray, real_angles: np.ndarray | None, dt: float):
+    def estimate_angle_offset(self, perceived_angles: np.ndarray, real_angles: Union[np.ndarray, None], dt: float):
         if not self.enable_offset_estimation:
             return
         if real_angles is not None:

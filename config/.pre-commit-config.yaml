@@ -35,3 +35,12 @@ repos:
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: debug-statements
+
+  - repo: local
+    hooks:
+      - id: run-pytest-suite
+        name: Run pytest suite via scripts/run_tests_pytest.py
+        entry: venv_py39/Scripts/python.exe scripts/run_tests_pytest.py --quiet
+        language: system
+        types: [python]
+        pass_filenames: false

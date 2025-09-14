@@ -6,12 +6,97 @@ Interface T265 asynchrone pour l'intégration Intel RealSense T265
 import asyncio
 from typing import Optional
 import pyrealsense2 as rs
+from dataclasses import dataclass
+import math
 
 from src.core.t265.poc import (
     DroneStateT265, Translation3D, LinearVelocity3D, LinearAcceleration3D,
     AngularVelocity3D, AngularAcceleration3D, QuaternionXYZW
 )
 
+
+# ========= Calibration (interfaces uniquement) =========
+
+@dataclass
+class Calibration:
+    position_ref: Translation3D
+    rotation_ref: QuaternionXYZW
+
+    @staticmethod
+    def identity() -> "Calibration":
+        return Calibration(
+            position_ref=Translation3D(0.0, 0.0, 0.0),
+            rotation_ref=QuaternionXYZW(0.0, 0.0, 0.0, 1.0),
+        )
+
+
+def apply_calibration(state: DroneStateT265, calibration: Calibration) -> DroneStateT265:
+    """
+    Applique la calibration (position_ref, rotation_ref) pour exprimer l'état
+    dans le repère calibré où la pose de référence devient origine+identité.
+
+    p_cal = q_ref^{-1} * (p - p_ref)
+    q_cal = q_ref^{-1} ⊗ q
+    (même rotation appliquée aux vitesses linéaires et angulaires)
+    """
+
+    def quat_normalize(q: QuaternionXYZW) -> QuaternionXYZW:
+        n = math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+        if n == 0.0:
+            return QuaternionXYZW(0.0, 0.0, 0.0, 1.0)
+        inv = 1.0 / n
+        return QuaternionXYZW(q.x * inv, q.y * inv, q.z * inv, q.w * inv)
+
+    def quat_conj(q: QuaternionXYZW) -> QuaternionXYZW:
+        return QuaternionXYZW(-q.x, -q.y, -q.z, q.w)
+
+    def quat_mul(a: QuaternionXYZW, b: QuaternionXYZW) -> QuaternionXYZW:
+        ax, ay, az, aw = a.x, a.y, a.z, a.w
+        bx, by, bz, bw = b.x, b.y, b.z, b.w
+        x = aw * bx + ax * bw + ay * bz - az * by
+        y = aw * by - ax * bz + ay * bw + az * bx
+        z = aw * bz + ax * by - ay * bx + az * bw
+        w = aw * bw - ax * bx - ay * by - az * bz
+        return QuaternionXYZW(x, y, z, w)
+
+    def rotate_vec(v: Translation3D, q: QuaternionXYZW) -> Translation3D:
+        # v' = q * v * q_conj (avec v comme quaternion [x,y,z,0])
+        qn = quat_normalize(q)
+        qc = quat_conj(qn)
+        vx = QuaternionXYZW(v.x, v.y, v.z, 0.0)
+        t = quat_mul(qn, vx)
+        r = quat_mul(t, qc)
+        return Translation3D(r.x, r.y, r.z)
+
+    # Inverse de la rotation de référence
+    q_ref_inv = quat_conj(quat_normalize(calibration.rotation_ref))
+
+    # Position calibrée
+    p = state.translation
+    p_ref = calibration.position_ref
+    p_delta = Translation3D(p.x - p_ref.x, p.y - p_ref.y, p.z - p_ref.z)
+    p_cal = rotate_vec(p_delta, q_ref_inv)
+
+    # Orientation calibrée
+    q_cal = quat_mul(q_ref_inv, quat_normalize(state.rotation))
+    q_cal = quat_normalize(q_cal)
+
+    # Vitesse/accélération linéaires
+    v_cal_v = rotate_vec(state.velocity, q_ref_inv)
+    a_cal_v = rotate_vec(state.acceleration, q_ref_inv)
+
+    # Vitesse/accélération angulaires
+    w_cal_v = rotate_vec(state.angular_velocity, q_ref_inv)
+    alpha_cal_v = rotate_vec(state.angular_acceleration, q_ref_inv)
+
+    return DroneStateT265(
+        translation=p_cal,
+        velocity=LinearVelocity3D(v_cal_v.x, v_cal_v.y, v_cal_v.z),
+        acceleration=LinearAcceleration3D(a_cal_v.x, a_cal_v.y, a_cal_v.z),
+        angular_velocity=AngularVelocity3D(w_cal_v.x, w_cal_v.y, w_cal_v.z),
+        angular_acceleration=AngularAcceleration3D(alpha_cal_v.x, alpha_cal_v.y, alpha_cal_v.z),
+        rotation=q_cal,
+    )
 
 # ========= Conversion =========
 
@@ -50,6 +135,9 @@ class T265Async:
         # Timeout d'attente de la première frame (sécurité si aucune caméra ou pas de flux)
         self._first_frame_timeout_s: float = 10.0
 
+        # Calibration (optionnelle, persistance à venir)
+        self._calibration: Optional[Calibration] = None
+
     # --- API publique ---
 
     async def get_state(self) -> DroneStateT265:
@@ -66,6 +154,22 @@ class T265Async:
     # alias demandé
     async def get_t265_state(self) -> DroneStateT265:
         return await self.get_state()
+
+    async def get_calibrated_state(self) -> DroneStateT265:
+        raw = await self.get_state()
+        if self._calibration is None:
+            return raw
+        return apply_calibration(raw, self._calibration)
+
+    async def calibrate(self) -> Calibration:
+        raw = await self.get_state()
+        self._calibration = Calibration(position_ref=raw.translation, rotation_ref=raw.rotation)
+        return self._calibration
+
+    def set_calibration(self, calibration: Calibration) -> None:
+        if not isinstance(calibration, Calibration):
+            raise TypeError("calibration doit être une instance de Calibration")
+        self._calibration = calibration
 
     async def stop(self) -> None:
         """Arrête la tâche et coupe le pipeline."""

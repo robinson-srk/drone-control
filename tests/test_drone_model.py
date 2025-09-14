@@ -8,11 +8,13 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
+import pytest
 import matplotlib.pyplot as plt
 
 from src.core.drone_model import DroneModel
 
 
+@pytest.mark.unit
 def test_initialization():
     """Test l'initialisation du modèle de drone"""
     print("🧪 Test : Initialisation du modèle")
@@ -33,6 +35,7 @@ def test_initialization():
     print("✅ Test d'initialisation réussi")
 
 
+@pytest.mark.integration
 def test_hover_equilibrium():
     """Test que le drone reste stable en vol stationnaire"""
     print("🧪 Test : Équilibre en vol stationnaire")
@@ -61,6 +64,7 @@ def test_hover_equilibrium():
     print("✅ Test de vol stationnaire réussi")
 
 
+@pytest.mark.unit
 def test_free_fall():
     """Test la chute libre du drone"""
     print("🧪 Test : Chute libre")
@@ -105,6 +109,7 @@ def test_free_fall():
     print("✅ Test de chute libre réussi")
 
 
+@pytest.mark.unit
 def test_rotation_matrix():
     """Test la matrice de rotation du drone"""
     print("🧪 Test : Matrice de rotation")
@@ -134,6 +139,7 @@ def test_rotation_matrix():
     print("✅ Test de matrice de rotation réussi")
 
 
+@pytest.mark.unit
 def test_thrust_response():
     """Test la réponse du drone à la poussée"""
     print("🧪 Test : Réponse à la poussée")
@@ -166,6 +172,7 @@ def test_thrust_response():
     print("✅ Test de réponse à la poussée réussi")
 
 
+@pytest.mark.unit
 def test_angular_dynamics():
     """Test la dynamique angulaire du drone"""
     print("🧪 Test : Dynamique angulaire")
@@ -197,6 +204,7 @@ def test_angular_dynamics():
     print("✅ Test de dynamique angulaire réussi")
 
 
+@pytest.mark.integration
 def test_sensor_simulation():
     """Test la simulation des capteurs"""
     print("🧪 Test : Simulation des capteurs")

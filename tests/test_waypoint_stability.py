@@ -9,12 +9,14 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
+import pytest
 import matplotlib.pyplot as plt
 
 from src.core.drone_model import DroneModel
 from src.core.controllers_robust_offsets import DroneControllerRobust, PIDController
 
 
+@pytest.mark.integration
 def test_waypoint_stability():
     """Test de stabilité du suivi de waypoints avec diagnostic détaillé"""
     print("🔍 TEST DE STABILITÉ DU SUIVI DE WAYPOINTS")
@@ -181,6 +183,7 @@ def test_waypoint_stability():
     }
 
 
+@pytest.mark.integration
 def test_improved_controller():
     """Test avec un contrôleur amélioré"""
     print("\n🔧 TEST AVEC CONTRÔLEUR AMÉLIORÉ")

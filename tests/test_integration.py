@@ -8,6 +8,7 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
+import pytest
 import matplotlib.pyplot as plt
 import time
 
@@ -63,6 +64,7 @@ class SimulationRecorder:
         }
 
 
+@pytest.mark.integration
 def test_complete_mission():
     """Test d'une mission complète avec plusieurs waypoints"""
     print("🧪 Test : Mission complète avec waypoints")
@@ -145,6 +147,7 @@ def test_complete_mission():
     return data
 
 
+@pytest.mark.integration
 def test_disturbance_rejection():
     """Test de rejet de perturbations"""
     print("🧪 Test : Rejet de perturbations")
@@ -215,6 +218,7 @@ def test_disturbance_rejection():
 # Test de manœuvres agressives supprimé - trop complexe pour gains conservateurs
 
 
+@pytest.mark.integration
 def test_system_stability():
     """Test de stabilité du système en boucle fermée"""
     print("🧪 Test : Stabilité du système")

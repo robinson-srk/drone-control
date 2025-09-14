@@ -5,6 +5,7 @@ Vérifie que le drone peut aller dans toutes les directions après la correction
 """
 
 import numpy as np
+import pytest
 import matplotlib.pyplot as plt
 import sys
 import os
@@ -13,6 +14,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.core.drone_model import DroneModel
 from src.core.controllers_robust_offsets import DroneControllerRobust
 
+@pytest.mark.integration
 def test_forward_movement():
     """Test mouvement vers l'avant (X+)"""
     print("🧪 Test: Mouvement vers l'avant (X+)")
@@ -48,6 +50,7 @@ def test_forward_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_backward_movement():
     """Test mouvement vers l'arrière (X-)"""
     print("🧪 Test: Mouvement vers l'arrière (X-)")
@@ -83,6 +86,7 @@ def test_backward_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_left_movement():
     """Test mouvement vers la gauche (Y-)"""
     print("🧪 Test: Mouvement vers la gauche (Y-)")
@@ -118,6 +122,7 @@ def test_left_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_right_movement():
     """Test mouvement vers la droite (Y+)"""
     print("🧪 Test: Mouvement vers la droite (Y+)")
@@ -153,6 +158,7 @@ def test_right_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_upward_movement():
     """Test mouvement vers le haut (Z+)"""
     print("🧪 Test: Mouvement vers le haut (Z+)")
@@ -188,6 +194,7 @@ def test_upward_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_downward_movement():
     """Test mouvement vers le bas (Z-)"""
     print("🧪 Test: Mouvement vers le bas (Z-)")
@@ -223,6 +230,7 @@ def test_downward_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_diagonal_movement():
     """Test mouvement diagonal (X+, Y+)"""
     print("🧪 Test: Mouvement diagonal (X+, Y+)")
@@ -258,6 +266,7 @@ def test_diagonal_movement():
     
     return success, times, positions, errors
 
+@pytest.mark.integration
 def test_precision_accuracy():
     """Test de précision et d'exactitude directionnelle"""
     print("🧪 Test: Précision et exactitude directionnelle")

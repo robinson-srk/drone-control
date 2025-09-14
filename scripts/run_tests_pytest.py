@@ -26,7 +26,7 @@ def run_tests(test_markers=None, verbose=True):
     """Exécute les tests avec pytest"""
     try:
         python_path = get_venv_python()
-        print(f"🐍 Utilisation de Python: {python_path}")
+        print(f"[INFO] Utilisation de Python: {python_path}")
         
         # Commande de base
         cmd = [python_path, "-m", "pytest"]
@@ -46,27 +46,27 @@ def run_tests(test_markers=None, verbose=True):
             "tests/"
         ])
         
-        print(f"🧪 Commande: {' '.join(cmd)}")
+        print(f"[TEST] Commande: {' '.join(cmd)}")
         
         # Exécuter les tests
         result = subprocess.run(cmd, cwd=Path(__file__).parent.parent)
         return result.returncode == 0
         
     except Exception as e:
-        print(f"❌ Erreur lors de l'exécution des tests: {e}")
+        print(f"[ERROR] Erreur lors de l'execution des tests: {e}")
         return False
 
 def main():
     """Fonction principale"""
     import argparse
     
-    parser = argparse.ArgumentParser(description="Exécuter les tests avec pytest")
+    parser = argparse.ArgumentParser(description="Executer les tests avec pytest")
     parser.add_argument("--markers", "-m", help="Marqueurs pytest (ex: unit, integration)")
     parser.add_argument("--quiet", "-q", action="store_true", help="Mode silencieux")
     
     args = parser.parse_args()
     
-    print("🧪 EXÉCUTION DES TESTS AVEC PYTEST")
+    print("[TEST] EXECUTION DES TESTS AVEC PYTEST")
     print("=" * 50)
     
     success = run_tests(
@@ -75,10 +75,10 @@ def main():
     )
     
     if success:
-        print("\n✅ Tous les tests sont passés !")
+        print("\n[OK] Tous les tests sont passes !")
         sys.exit(0)
     else:
-        print("\n❌ Certains tests ont échoué")
+        print("\n[FAIL] Certains tests ont echoue")
         sys.exit(1)
 
 if __name__ == "__main__":

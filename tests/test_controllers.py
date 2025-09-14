@@ -8,6 +8,7 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
 import numpy as np
+import pytest
 import matplotlib
 matplotlib.use('Agg')  # Use non-interactive backend to avoid tkinter issues
 import matplotlib.pyplot as plt
@@ -15,6 +16,7 @@ from src.core.controllers_robust_offsets import DroneControllerRobust, PIDContro
 from src.core.drone_model import DroneModel
 
 
+@pytest.mark.unit
 def test_pid_basic_functionality():
     """Test les fonctionnalités de base du PID"""
     print("🧪 Test : Fonctionnalités de base du PID")
@@ -45,6 +47,7 @@ def test_pid_basic_functionality():
     print("✅ Test PID de base réussi")
 
 
+@pytest.mark.unit
 def test_pid_step_response():
     """Test la réponse indicielle du PID"""
     print("🧪 Test : Réponse indicielle du PID")
@@ -99,6 +102,7 @@ def test_pid_step_response():
     print("✅ Test de réponse indicielle réussi")
 
 
+@pytest.mark.unit
 def test_drone_controller_initialization():
     """Test l'initialisation du contrôleur de drone"""
     print("🧪 Test : Initialisation du contrôleur de drone")
@@ -122,6 +126,7 @@ def test_drone_controller_initialization():
     print("✅ Test d'initialisation du contrôleur réussi")
 
 
+@pytest.mark.integration
 def test_hover_control():
     """Test le contrôle en vol stationnaire avec critères réalistes"""
     print("🧪 Test : Contrôle en vol stationnaire")
@@ -194,6 +199,7 @@ def test_hover_control():
     print("✅ Test de vol stationnaire réussi - Stable et précis (dépassements tolérés)")
 
 
+@pytest.mark.integration
 def test_trajectory_following():
     """Test le suivi de trajectoire - DÉSACTIVÉ car instable"""
     print("🧪 Test : Suivi de trajectoire - DÉSACTIVÉ")
@@ -212,6 +218,7 @@ def test_trajectory_following():
     }
 
 
+@pytest.mark.unit
 def test_controller_limits():
     """Test les limitations du contrôleur"""
     print("🧪 Test : Limitations du contrôleur")
@@ -243,6 +250,7 @@ def test_controller_limits():
     print("✅ Test des limitations réussi")
 
 
+@pytest.mark.slow
 def test_controller_response_characteristics():
     """Test les caractéristiques de réponse du contrôleur"""
     print("🧪 Test : Caractéristiques de réponse du contrôleur")
@@ -303,6 +311,7 @@ def test_controller_response_characteristics():
     return results
 
 
+@pytest.mark.integration
 def test_controller_robustness():
     """Test la robustesse du contrôleur face aux perturbations"""
     print("🧪 Test : Robustesse du contrôleur")
@@ -373,6 +382,7 @@ def test_controller_robustness():
     }
 
 
+@pytest.mark.integration
 def test_controller_waypoint_mission():
     """Test spécifique pour mission waypoint (plus réaliste)"""
     print("🧪 Test : Mission waypoint réaliste")
@@ -463,6 +473,7 @@ def test_controller_waypoint_mission():
     }
 
 
+@pytest.mark.slow
 def test_controller_gain_sensitivity():
     """Test la sensibilité du contrôleur aux variations de gains"""
     print("🧪 Test : Sensibilité aux gains PID")
@@ -673,6 +684,7 @@ def visualize_controller_performance():
     return fig
 
 
+@pytest.mark.slow
 def test_controller_detailed_analysis():
     """Test détaillé avec visualisation complète des performances"""
     print("🧪 Test : Analyse détaillée des contrôleurs")
@@ -902,6 +914,7 @@ def test_controller_detailed_analysis():
     }
 
 
+@pytest.mark.slow
 def test_controller_real_time_errors():
     """Test simple qui montre l'évolution des erreurs en temps réel"""
     print("🧪 Test : Évolution des erreurs en temps réel")
@@ -1022,6 +1035,7 @@ def test_controller_real_time_errors():
     }
 
 
+@pytest.mark.integration
 def test_forward_movement_control():
     """Test le contrôle de mouvement vers l'avant (1m) avec mêmes critères que vol stationnaire"""
     print("🧪 Test : Mouvement vers l'avant (1m)")

@@ -1,6 +1,7 @@
 # test_ibus_mapper.py
 import math
 import numpy as np
+import pytest
 import sys
 import os
 
@@ -18,6 +19,7 @@ TC = ThrottleCurve(mid=0.50, expo=0.00)
 MODEL = ThrustModel(per_motor_max_pull_gram=647.0)  # HQ T76×3 @ 16 V
 
 
+@pytest.mark.unit
 def test_zero_commands_center_sticks():
     cmd = map_command_to_ibus(0.0, AngularRates3D(0, 0, 0), RP, TC, MODEL, EP)
     assert cmd.roll_us == EP.center_us
@@ -26,6 +28,7 @@ def test_zero_commands_center_sticks():
     assert cmd.throttle_us == EP.min_us  # 0 N -> 0%
 
 
+@pytest.mark.unit
 def test_max_rate_maps_to_endpoints():
     # +400 deg/s -> +1.0 stick -> 2000us ; -400 deg/s -> 1000us
     target_rad = math.radians(400.0)
@@ -35,6 +38,7 @@ def test_max_rate_maps_to_endpoints():
     assert cmd_neg.roll_us == EP.min_us
 
 
+@pytest.mark.unit
 def test_throttle_hover_fraction_is_reasonable():
     # Approx hover ~ 9.81 N (drone 1 kg) -> ~0.386 de la plage -> ~1386us
     thrust_hover = 9.81
@@ -43,6 +47,7 @@ def test_throttle_hover_fraction_is_reasonable():
     assert abs(cmd.throttle_us - (EP.min_us + int(round((EP.max_us-EP.min_us) * (thrust_hover / MODEL.max_total_thrust_newton))))) <= 2
 
 
+@pytest.mark.unit
 def test_actual_rates_inversion_roundtrip():
     # Pour plusieurs vitesses, inversion rate→stick puis stick→rate doit coïncider
     for dps in [-400, -200, -50, 0, 50, 200, 400]:
@@ -51,6 +56,7 @@ def test_actual_rates_inversion_roundtrip():
         assert abs(dps_back - dps) < 1e-3
 
 
+@pytest.mark.unit
 def test_yaw_pitch_roll_independent():
     rates = AngularRates3D(math.radians(100), math.radians(-50), math.radians(0))
     cmd = map_command_to_ibus(0.0, rates, RP, TC, MODEL, EP)

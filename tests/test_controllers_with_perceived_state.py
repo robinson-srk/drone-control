@@ -8,11 +8,13 @@ import os
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
 import numpy as np
+import pytest
 import matplotlib.pyplot as plt
 from src.core.controllers_robust_offsets import DroneControllerRobust
 from src.core.drone_model import DroneModel
 
 
+@pytest.mark.integration
 def test_hover_control():
     """Test le contrôle en vol stationnaire avec critères réalistes"""
     print("🧪 Test : Contrôle en vol stationnaire")
@@ -81,6 +83,7 @@ def test_hover_control():
     print("✅ Test de vol stationnaire réussi - Stable et précis (dépassements tolérés)")
 
 
+@pytest.mark.integration
 def test_hover_control_with_noise():
     """Test le contrôle en vol stationnaire avec bruit des capteurs"""
     print("🧪 Test : Contrôle en vol stationnaire avec bruit des capteurs")
@@ -138,6 +141,7 @@ def test_hover_control_with_noise():
     print("✅ Test de vol stationnaire avec bruit réussi")
 
 
+@pytest.mark.integration
 def test_hover_control_with_latency():
     """Test le contrôle en vol stationnaire avec latence des capteurs"""
     print("🧪 Test : Contrôle en vol stationnaire avec latence des capteurs")
@@ -196,6 +200,7 @@ def test_hover_control_with_latency():
     print("✅ Test de vol stationnaire avec latence réussi")
 
 
+@pytest.mark.integration
 def test_hover_control_with_angle_offsets():
     """Test le contrôle en vol stationnaire avec offsets d'angles (5° pour pitch et roll)"""
     print("🧪 Test : Contrôle en vol stationnaire avec offsets d'angles")

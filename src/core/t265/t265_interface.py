@@ -47,6 +47,8 @@ class T265Async:
 
         self._latest: Optional[DroneStateT265] = None
         self._first_frame_ready: asyncio.Event = asyncio.Event()
+        # Timeout d'attente de la première frame (sécurité si aucune caméra ou pas de flux)
+        self._first_frame_timeout_s: float = 10.0
 
     # --- API publique ---
 
@@ -54,7 +56,11 @@ class T265Async:
         """Retourne le dernier état disponible (initialise si besoin)."""
         await self._ensure_running()
         if self._latest is None:
-            await self._first_frame_ready.wait()
+            # Attente bornée: si pas de frame dans le délai, on lève une erreur explicite
+            try:
+                await asyncio.wait_for(self._first_frame_ready.wait(), timeout=self._first_frame_timeout_s)
+            except asyncio.TimeoutError as exc:
+                raise RuntimeError("T265: aucune frame de pose reçue dans le délai imparti") from exc
         return self._latest  # type: ignore[return-value]
 
     # alias demandé
@@ -81,6 +87,15 @@ class T265Async:
 
     async def _ensure_running(self) -> None:
         if self._pipeline is None:
+            # Vérifier explicitement la présence d'une T265 avant de démarrer
+            ctx = rs.context()
+            devices = ctx.query_devices()
+            if len(devices) == 0:
+                raise RuntimeError("T265 non détectée: aucune caméra RealSense connectée")
+            t265_present = any(d.get_info(rs.camera_info.product_line) == 'T200' for d in devices)
+            if not t265_present:
+                raise RuntimeError("T265 non détectée: aucun device avec product_line 'T200'")
+
             self._pipeline = rs.pipeline()
             self._config = rs.config()
             self._config.enable_stream(rs.stream.pose)

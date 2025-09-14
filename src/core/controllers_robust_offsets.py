@@ -76,24 +76,24 @@ class DroneController:
 
         # --- Position loops (PI) -> desired velocity ---
         # Tuned gains for better precision while maintaining stability
-        self.pos_x_controller = PIDController(kp=0.8,  ki=0.04, kd=0.0, output_limit=self.max_vel_xy)
-        self.pos_y_controller = PIDController(kp=0.8,  ki=0.04, kd=0.0, output_limit=self.max_vel_xy)
-        self.pos_z_controller = PIDController(kp=1.0,  ki=0.06, kd=0.0, output_limit=self.max_vel_z)
+        self.pos_x_controller = PIDController(kp=1.2,  ki=0.06, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_y_controller = PIDController(kp=1.2,  ki=0.06, kd=0.0, output_limit=self.max_vel_xy)
+        self.pos_z_controller = PIDController(kp=1.8,  ki=0.10, kd=0.0, output_limit=self.max_vel_z)
 
         # --- Velocity loops (PD/PI) -> desired acceleration ---
         # Tuned gains for better responsiveness and precision
-        self.vel_x_controller = PIDController(kp=1.2,  ki=0.08, kd=0.2, output_limit=self.max_lat_acc * 0.95)
-        self.vel_y_controller = PIDController(kp=1.2,  ki=0.08, kd=0.2, output_limit=self.max_lat_acc * 0.95)
-        self.vel_z_controller = PIDController(kp=1.4,  ki=0.08, kd=0.3, output_limit=4.0)  # vertical acc (m/s^2)
+        self.vel_x_controller = PIDController(kp=1.5,  ki=0.10, kd=0.3, output_limit=self.max_lat_acc * 0.95)
+        self.vel_y_controller = PIDController(kp=1.5,  ki=0.10, kd=0.3, output_limit=self.max_lat_acc * 0.95)
+        self.vel_z_controller = PIDController(kp=2.0,  ki=0.12, kd=0.4, output_limit=4.0)  # vertical acc (m/s^2)
 
         # --- Limites de vitesses angulaires (ACRO) ---
         self.max_rate_rp  = 6.0   # roll/pitch [rad/s]
         self.max_rate_yaw = 4.5   # yaw [rad/s]
 
         # Attitude -> rates (P only, saturé à la limite de rate)
-        self.roll_controller  = PIDController(kp=7.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
-        self.pitch_controller = PIDController(kp=7.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
-        self.yaw_controller   = PIDController(kp=4.0, ki=0.0, kd=0.0, output_limit=self.max_rate_yaw)
+        self.roll_controller  = PIDController(kp=8.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
+        self.pitch_controller = PIDController(kp=8.0, ki=0.0, kd=0.0, output_limit=self.max_rate_rp)
+        self.yaw_controller   = PIDController(kp=5.0, ki=0.0, kd=0.0, output_limit=self.max_rate_yaw)
 
         # Amortissement par gyro (soustraction)
         self.k_rate_rp  = 0.6
@@ -222,9 +222,9 @@ class DroneControllerRobust(DroneController):
         self.max_offset_history = 100
 
         # More precise attitude gains while maintaining stability
-        self.roll_controller.kp  *= 1.1   # Increased precision
-        self.pitch_controller.kp *= 1.1   # Increased precision
-        self.yaw_controller.kp   *= 1.0   # Keep current
+        self.roll_controller.kp  *= 1.2   # Increased precision
+        self.pitch_controller.kp *= 1.2   # Increased precision
+        self.yaw_controller.kp   *= 1.1   # Slightly increased
         self.roll_controller.kd  *= 1.0   # Keep current damping
         self.pitch_controller.kd *= 1.0   # Keep current damping
         self.yaw_controller.kd   *= 1.0   # Keep current damping

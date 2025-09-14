@@ -12,10 +12,10 @@ from typing import Optional, Tuple
 import numpy as np
 
 # Import des composants
-from core.t265.t265_interface import T265Async
-from core.controllers_robust_offsets import DroneControllerRobust, AcroCommand
-from utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
-from utils.ibus_client import IBusClient, IBusChannelValues
+from src.core.t265.t265_interface import T265Async
+from src.core.controllers_robust_offsets import DroneControllerRobust, AcroCommand
+from src.utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
+from src.utils.ibus_client import IBusClient, IBusChannelValues
 
 
 class DroneOrchestrator:
@@ -265,7 +265,12 @@ class DroneOrchestrator:
                     loop_time = time.time() - loop_start
                     self.print_status(acro_cmd, ibus_cmd, current_state, loop_time)
                 else:
-                    # Mode désarmé - pas de commandes iBus
+                    # Mode désarmé - reset à neutre et pas de commandes iBus
+                    try:
+                        await self.ibus_client.reset_to_neutral()
+                    except Exception as e:
+                        print(f"⚠️  Erreur reset_to_neutral: {e}")
+                    
                     # Affichage du statut (sans commandes)
                     loop_time = time.time() - loop_start
                     if self.loop_count % self.print_interval == 0:
@@ -292,7 +297,7 @@ class DroneOrchestrator:
     async def emergency_stop(self):
         """Arrêt d'urgence"""
         print("🛑 ARRÊT D'URGENCE!")
-        self.disarm()
+        await self.disarm()
         try:
             await self.ibus_client.emergency_stop()
         except Exception as e:

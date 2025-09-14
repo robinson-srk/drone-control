@@ -7,7 +7,7 @@ import asyncio
 from typing import Optional
 import pyrealsense2 as rs
 
-from core.t265.poc import (
+from src.core.t265.poc import (
     DroneStateT265, Translation3D, LinearVelocity3D, LinearAcceleration3D,
     AngularVelocity3D, AngularAcceleration3D, QuaternionXYZW
 )

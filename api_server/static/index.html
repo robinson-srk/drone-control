@@ -726,6 +726,8 @@
                     if (data.success) {
                         updateLogsDisplay(data.logs);
                     }
+                } else {
+                    console.warn('Erreur lors de la récupération des logs:', response.status);
                 }
             } catch (error) {
                 console.error('Erreur lors de la récupération des logs:', error);
@@ -735,6 +737,18 @@
         // Mise à jour de l'affichage des logs
         function updateLogsDisplay(logs) {
             const logsContainer = document.getElementById('logs');
+            
+            // Si pas de logs, afficher un message
+            if (!logs || logs.length === 0) {
+                logsContainer.innerHTML = `
+                    <div class="log-entry">
+                        <span class="log-time">[${new Date().toLocaleTimeString()}]</span>
+                        <span class="log-level INFO">INFO:</span>
+                        <span>Aucun log disponible - Démarrez l'orchestrateur pour voir les logs</span>
+                    </div>
+                `;
+                return;
+            }
             
             // Garder seulement les 100 derniers logs pour éviter la surcharge
             const recentLogs = logs.slice(-100);

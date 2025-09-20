@@ -367,10 +367,13 @@ async def get_logs(last_n: Optional[int] = None):
     """Récupère les logs de l'orchestrateur"""
     try:
         if not orchestrator:
-            raise HTTPException(
-                status_code=400,
-                detail="Aucun orchestrateur en cours d'exécution"
-            )
+            # Retourner des logs vides si pas d'orchestrateur
+            return {
+                "success": True,
+                "logs": [],
+                "count": 0,
+                "message": "Aucun orchestrateur en cours d'exécution"
+            }
         
         logs = orchestrator.get_logs(last_n)
         return {
@@ -379,8 +382,6 @@ async def get_logs(last_n: Optional[int] = None):
             "count": len(logs)
         }
         
-    except HTTPException:
-        raise
     except Exception as e:
         logger.error(f"Erreur lors de la récupération des logs: {e}")
         raise HTTPException(

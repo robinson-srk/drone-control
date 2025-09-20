@@ -180,6 +180,25 @@ def test_disarm_drone():
         return False
 
 
+def test_calibrate_t265():
+    """Test de calibration du T265"""
+    print("\n🧪 Test de calibration du T265")
+    
+    try:
+        response = requests.post(f"{API_BASE_URL}/calibrate")
+        if response.status_code == 200:
+            data = response.json()
+            print(f"✅ Calibration T265 réussie: {json.dumps(data, indent=2)}")
+            return True
+        else:
+            print(f"❌ Erreur de calibration: {response.status_code}")
+            print(f"   Réponse: {response.text}")
+            return False
+    except Exception as e:
+        print(f"❌ Erreur de connexion: {e}")
+        return False
+
+
 def test_stop_orchestrator():
     """Test d'arrêt de l'orchestrateur"""
     print("\n🧪 Test d'arrêt de l'orchestrateur")
@@ -232,6 +251,7 @@ def run_all_tests():
         test_get_config,
         test_update_config,
         test_disarm_drone,
+        test_calibrate_t265,
         test_stop_orchestrator,
         test_emergency_stop
     ]

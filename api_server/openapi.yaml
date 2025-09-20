@@ -218,6 +218,50 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/calibrate:
+    post:
+      tags:
+        - Drone Control
+      summary: Calibrer le T265
+      description: Lance la calibration du capteur T265 pour améliorer la précision de positionnement
+      responses:
+        "200":
+          description: Calibration réussie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Calibration T265 réussie"
+                  result:
+                    type: object
+                    description: Résultat de la calibration
+                    properties:
+                      calibration_data:
+                        type: object
+                        description: Données de calibration
+                      accuracy:
+                        type: number
+                        description: Précision estimée
+                        example: 0.95
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erreur lors de la calibration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/target:
     post:
       tags:

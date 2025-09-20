@@ -331,6 +331,9 @@
                         <button class="btn btn-danger" onclick="disarmDrone()" id="disarm-btn">
                             🔒 Désarmer
                         </button>
+                        <button class="btn btn-warning" onclick="calibrateT265()" id="calibrate-btn">
+                            🎯 Calibrer T265
+                        </button>
                     </div>
                 </div>
 
@@ -486,11 +489,13 @@
             const stopBtn = document.getElementById('stop-btn');
             const armBtn = document.getElementById('arm-btn');
             const disarmBtn = document.getElementById('disarm-btn');
+            const calibrateBtn = document.getElementById('calibrate-btn');
 
             startBtn.disabled = !isConnected || status === 'running';
             stopBtn.disabled = !isConnected || status === 'stopped';
             armBtn.disabled = !isConnected || status === 'stopped' || armed;
             disarmBtn.disabled = !isConnected || status === 'stopped' || !armed;
+            calibrateBtn.disabled = !isConnected || status === 'stopped';
         }
 
         // Démarrage de l'orchestrateur
@@ -597,6 +602,35 @@
             } catch (error) {
                 log(`Erreur lors du désarmement: ${error.message}`, 'ERROR');
                 showAlert(`Erreur lors du désarmement: ${error.message}`, 'error');
+            }
+        }
+
+        // Calibration du T265
+        async function calibrateT265() {
+            try {
+                log('Démarrage de la calibration T265...', 'INFO');
+                showAlert('Calibration T265 en cours...', 'info');
+                
+                const response = await fetch(`${API_BASE_URL}/calibrate`, {
+                    method: 'POST'
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    log(`Calibration T265 réussie: ${data.message}`, 'SUCCESS');
+                    showAlert('Calibration T265 réussie !', 'success');
+                    
+                    // Afficher les détails de la calibration si disponibles
+                    if (data.result) {
+                        log(`Résultat: ${JSON.stringify(data.result)}`, 'INFO');
+                    }
+                } else {
+                    const data = await response.json();
+                    throw new Error(data.detail || data.error || 'Erreur inconnue');
+                }
+            } catch (error) {
+                log(`Erreur lors de la calibration: ${error.message}`, 'ERROR');
+                showAlert(`Erreur lors de la calibration: ${error.message}`, 'error');
             }
         }
 

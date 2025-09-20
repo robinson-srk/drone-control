@@ -389,6 +389,36 @@ async def get_logs(last_n: Optional[int] = None):
             detail=str(e)
         )
 
+@app.post("/api/calibrate")
+async def calibrate_t265():
+    """Lance la calibration du T265"""
+    try:
+        if not orchestrator:
+            raise HTTPException(
+                status_code=400,
+                detail="Aucun orchestrateur en cours d'exécution"
+            )
+        
+        # Appeler la méthode calibrate de l'orchestrateur
+        result = await orchestrator.calibrate()
+        
+        if result["success"]:
+            return result
+        else:
+            raise HTTPException(
+                status_code=500,
+                detail=result["message"]
+            )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erreur lors de la calibration: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
 @app.get("/api/controller_info")
 async def get_controller_info():
     """Récupère les informations du contrôleur"""

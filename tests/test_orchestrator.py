@@ -252,6 +252,76 @@ class TestOrchestratorIntegration:
             # En mode désarmé, reset_to_neutral devrait être appelé
             assert mock_ibus_client.reset_to_neutral.call_count > 0
 
+    @pytest.mark.asyncio
+    async def test_calibrate_success(self, orchestrator):
+        """Test de calibration réussie"""
+        # Mock de la méthode calibrate du T265
+        mock_calibration_result = {
+            "calibration_data": {"accuracy": 0.95, "samples": 100},
+            "accuracy": 0.95
+        }
+        orchestrator.t265.calibrate = AsyncMock(return_value=mock_calibration_result)
+        
+        # Exécuter la calibration
+        result = await orchestrator.calibrate()
+        
+        # Vérifications
+        assert result["success"] is True
+        assert "Calibration T265 réussie" in result["message"]
+        assert result["result"] == mock_calibration_result
+        
+        # Vérifier que la méthode calibrate du T265 a été appelée
+        orchestrator.t265.calibrate.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_calibrate_t265_not_initialized(self, orchestrator):
+        """Test de calibration avec T265 non initialisé"""
+        # Simuler T265 non initialisé
+        orchestrator.t265 = None
+        
+        # Exécuter la calibration
+        result = await orchestrator.calibrate()
+        
+        # Vérifications
+        assert result["success"] is False
+        assert "T265 non initialisé" in result["message"]
+        assert "error" in result
+
+    @pytest.mark.asyncio
+    async def test_calibrate_t265_error(self, orchestrator):
+        """Test de calibration avec erreur du T265"""
+        # Mock d'une erreur de calibration
+        orchestrator.t265.calibrate = AsyncMock(side_effect=Exception("Erreur de calibration"))
+        
+        # Exécuter la calibration
+        result = await orchestrator.calibrate()
+        
+        # Vérifications
+        assert result["success"] is False
+        assert "Erreur lors de la calibration T265" in result["message"]
+        assert "Erreur de calibration" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_calibrate_logs(self, orchestrator):
+        """Test que la calibration génère des logs"""
+        # Mock de la méthode calibrate du T265
+        mock_calibration_result = {"accuracy": 0.95}
+        orchestrator.t265.calibrate = AsyncMock(return_value=mock_calibration_result)
+        
+        # Compter les logs avant
+        initial_log_count = len(orchestrator.logs)
+        
+        # Exécuter la calibration
+        await orchestrator.calibrate()
+        
+        # Vérifier qu'au moins 2 logs ont été ajoutés (début + succès)
+        assert len(orchestrator.logs) >= initial_log_count + 2
+        
+        # Vérifier le contenu des logs
+        log_messages = [log["message"] for log in orchestrator.logs]
+        assert any("Démarrage de la calibration T265" in msg for msg in log_messages)
+        assert any("Calibration T265 réussie" in msg for msg in log_messages)
+
 
 class TestOrchestratorPerformance:
     """Tests de performance de l'orchestrateur"""

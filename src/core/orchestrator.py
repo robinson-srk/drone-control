@@ -98,6 +98,33 @@ class DroneOrchestrator:
             return list(self.logs)
         return list(self.logs)[-last_n:]
     
+    async def calibrate(self) -> dict:
+        """Lance la calibration du T265"""
+        self.log("🎯 Démarrage de la calibration T265...")
+        
+        try:
+            if not self.t265:
+                raise Exception("T265 non initialisé")
+            
+            # Appeler la méthode calibrate du T265
+            calibration_result = await self.t265.calibrate()
+            
+            self.log(f"✅ Calibration T265 réussie: {calibration_result}")
+            return {
+                "success": True,
+                "message": "Calibration T265 réussie",
+                "result": calibration_result
+            }
+            
+        except Exception as e:
+            error_msg = f"❌ Erreur lors de la calibration T265: {e}"
+            self.log(error_msg, "ERROR")
+            return {
+                "success": False,
+                "message": error_msg,
+                "error": str(e)
+            }
+    
     async def start(self) -> bool:
         """Démarre l'orchestrateur"""
         self.log("🚀 Démarrage de l'orchestrateur...")

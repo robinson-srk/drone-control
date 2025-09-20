@@ -233,8 +233,8 @@ class DroneOrchestrator:
             loop_start = time.time()
             
             try:
-                # 1. Lecture de l'état T265
-                current_state = await self.t265.get_state()
+                # 1. Lecture de l'état T265 calibré
+                current_state = await self.t265.get_calibrated_state()
                 
                 # Affichage des positions T265 (toutes les 50 boucles = 0.5s à 100Hz)
                 if self.loop_count % 50 == 0:

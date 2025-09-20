@@ -16,7 +16,7 @@ from src.core.t265.poc import (
 
 
 def rpy_from_R_rel_project(R: list[list[float]], *,
-                           swap_pitch_roll: bool = False,
+                           swap_pitch_roll: bool = True,
                            pitch_forward_negative: bool = True) -> Tuple[float, float, float]:
     """
     Extrait (roll, pitch, yaw) en degrés à partir d'une matrice de rotation relative R_rel,
@@ -95,6 +95,8 @@ def apply_calibration(state: DroneStateT265, calibration: Calibration) -> DroneS
     import numpy as np
     import math
 
+    AXIS_SIGNS_TRANSLIN = (-1.0, 1.0, 1.0) 
+
     # ---------- helpers quat/mat ----------
     def quat_normalize(q: QuaternionXYZW) -> QuaternionXYZW:
         n = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w) or 1.0
@@ -158,8 +160,8 @@ def apply_calibration(state: DroneStateT265, calibration: Calibration) -> DroneS
     # yp <- -x_m   (gauche)
     # zp <-  y_m   (haut)
     R_pm = np.array([
-        [ 0.0,  0.0,  1.0],   # xp =  z_m   (avant)
-        [-1.0,  0.0,  0.0],   # yp = -x_m   (gauche)
+        [ 0.0,  0.0, -1.0],   # xp = -z_m   (avant)
+        [1.0,  0.0,  0.0],   # yp = -x_m   (gauche)
         [ 0.0,  1.0,  0.0],   # zp =  y_m   (haut)
     ], dtype=float)
 
@@ -181,9 +183,33 @@ def apply_calibration(state: DroneStateT265, calibration: Calibration) -> DroneS
 
     # ---------- 3) Position/linéaires en p (repère fixe) ----------
     dp_m = p_cur_m - p_ref_m            # delta en map
-    dp_p = R_pm @ dp_m                  # delta exprimé en projet (fixe)
-    v_p  = R_pm @ v_cur_m
+    dp_p = R_pm @ dp_m                  # delta en projet (z=haut monde)
+
+    v_p  = R_pm @ v_cur_m               # vitesses monde->projet
     a_p  = R_pm @ a_cur_m
+
+    # ---------- 3b) Aligner X/Y sur le YAW de la référence (t0) ----------
+    # Matrice ref en projet
+    R_ref_p = R_pm @ R_ref_m
+
+    # Yaw de la référence (ZYX)
+    yaw_ref = math.atan2(R_ref_p[1,0], R_ref_p[0,0])
+    cy, sy = math.cos(-yaw_ref), math.sin(-yaw_ref)
+    Rz_minus_yaw = np.array([[cy, -sy, 0.0],
+                             [sy,  cy, 0.0],
+                             [0.0, 0.0, 1.0]], dtype=float)
+
+    # Appliquer la correction de yaw sur les TRANSLATIONS et linéaires (Z inchangé)
+    dp_p = Rz_minus_yaw @ dp_p
+    v_p  = Rz_minus_yaw @ v_p
+    a_p  = Rz_minus_yaw @ a_p
+
+    # ---------- 3c) Flip optionnel des axes de translation ----------
+    sx, sy, sz = AXIS_SIGNS_TRANSLIN
+    S = np.diag([sx, sy, sz])
+    dp_p = S @ dp_p
+    v_p  = S @ v_p
+    a_p  = S @ a_p
 
     # ---------- 4) Orientation relative en p ----------
     # R_cur_p = R_pm R_cur_m ; R_ref_p = R_pm R_ref_m

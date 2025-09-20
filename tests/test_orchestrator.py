@@ -35,6 +35,7 @@ def mock_t265():
     """Mock de l'interface T265"""
     mock = AsyncMock()
     mock.get_state.return_value = MockDroneState()
+    mock.get_calibrated_state.return_value = MockDroneState()  # Ajout pour get_calibrated_state
     mock.stop = AsyncMock()
     return mock
 
@@ -199,7 +200,7 @@ class TestOrchestratorIntegration:
             MockDroneState(0.0, 0.0, 0.9),   # Approche de la cible
         ]
         
-        mock_t265.get_state.side_effect = states
+        mock_t265.get_calibrated_state.side_effect = states
         
         with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
              patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
@@ -223,7 +224,7 @@ class TestOrchestratorIntegration:
             
             # Vérifications
             assert orchestrator.loop_count >= 2
-            assert mock_t265.get_state.call_count >= 2
+            assert mock_t265.get_calibrated_state.call_count >= 2
             
             if orchestrator.loop_count > 0:
                 # Vérifier que des commandes ont été envoyées (mode armé)

@@ -1,0 +1,490 @@
+"""
+Client WebSocket iBus utilisant Socket.IO pour une communication temps réel plus fiable.
+
+Ce client utilise WebSocket avec Socket.IO pour communiquer avec le serveur iBus,
+offrant une meilleure fiabilité et des performances temps réel par rapport
+aux requêtes HTTP traditionnelles.
+"""
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, asdict
+from typing import Dict, Any, Optional, Callable, List
+from datetime import datetime
+
+try:
+    import socketio
+except ImportError:
+    raise ImportError(
+        "python-socketio est requis pour le client WebSocket iBus. "
+        "Installez-le avec: pip install python-socketio"
+    )
+
+from .ibus_client import IBusChannelValues, IBusServerStatus
+
+
+@dataclass
+class WebSocketConnectionStatus:
+    """Statut de la connexion WebSocket"""
+    connected: bool
+    last_heartbeat: Optional[float]
+    reconnect_attempts: int
+    connection_time: Optional[float]
+    disconnect_time: Optional[float]
+
+
+class WebSocketIBusClient:
+    """
+    Client WebSocket asynchrone pour l'API iBus Server utilisant Socket.IO
+    
+    Offre une communication temps réel plus fiable que les requêtes HTTP
+    avec gestion automatique de reconnexion et événements en temps réel.
+    """
+    
+    def __init__(
+        self, 
+        server_url: str = "http://localhost:5010",
+        timeout: float = 10.0,
+        reconnect: bool = True,
+        max_reconnect_attempts: int = 5,
+        reconnect_delay: float = 1.0
+    ):
+        """
+        Initialise le client WebSocket iBus
+        
+        Args:
+            server_url: URL du serveur WebSocket iBus
+            timeout: Timeout de connexion en secondes
+            reconnect: Active la reconnexion automatique
+            max_reconnect_attempts: Nombre maximum de tentatives de reconnexion
+            reconnect_delay: Délai entre les tentatives de reconnexion
+        """
+        self.server_url = server_url.rstrip('/')
+        self.timeout = timeout
+        self.reconnect = reconnect
+        self.max_reconnect_attempts = max_reconnect_attempts
+        self.reconnect_delay = reconnect_delay
+        
+        # Configuration Socket.IO
+        self.sio = socketio.AsyncClient(
+            reconnection=reconnect,
+            reconnection_attempts=max_reconnect_attempts,
+            reconnection_delay=reconnect_delay
+        )
+        
+        # État de connexion
+        self.connection_status = WebSocketConnectionStatus(
+            connected=False,
+            last_heartbeat=None,
+            reconnect_attempts=0,
+            connection_time=None,
+            disconnect_time=None
+        )
+        
+        # Configuration du logging
+        logging.basicConfig(level=logging.INFO)
+        self.logger = logging.getLogger(__name__)
+        
+        # Callbacks personnalisés
+        self.event_callbacks: Dict[str, List[Callable]] = {}
+        
+        # Configuration des événements Socket.IO
+        self._setup_socketio_events()
+        
+        self.logger.info(f"Client WebSocket iBus initialisé pour {self.server_url}")
+    
+    def _setup_socketio_events(self):
+        """Configure les événements Socket.IO"""
+        
+        @self.sio.event
+        async def connect():
+            """Événement de connexion"""
+            self.connection_status.connected = True
+            self.connection_status.connection_time = time.time()
+            self.connection_status.reconnect_attempts = 0
+            self.logger.info("Connecté au serveur iBus WebSocket")
+            await self._trigger_callback('connected', {'message': 'Connecté au serveur iBus'})
+        
+        @self.sio.event
+        async def disconnect():
+            """Événement de déconnexion"""
+            self.connection_status.connected = False
+            self.connection_status.disconnect_time = time.time()
+            self.logger.info("Déconnecté du serveur iBus WebSocket")
+            await self._trigger_callback('disconnected', {'message': 'Déconnecté du serveur'})
+        
+        @self.sio.event
+        async def connect_error(data):
+            """Erreur de connexion"""
+            self.connection_status.reconnect_attempts += 1
+            self.logger.error(f"Erreur de connexion: {data}")
+            await self._trigger_callback('connect_error', {'error': str(data)})
+        
+        @self.sio.event
+        async def reconnect(attempt_number):
+            """Reconnexion réussie"""
+            self.logger.info(f"Reconnecté après {attempt_number} tentatives")
+            await self._trigger_callback('reconnected', {'attempts': attempt_number})
+        
+        @self.sio.event
+        async def reconnect_error(data):
+            """Erreur de reconnexion"""
+            self.logger.error(f"Erreur de reconnexion: {data}")
+            await self._trigger_callback('reconnect_error', {'error': str(data)})
+        
+        @self.sio.event
+        async def reconnect_failed():
+            """Échec de reconnexion"""
+            self.logger.error("Échec de la reconnexion")
+            await self._trigger_callback('reconnect_failed', {})
+        
+        # Événements spécifiques au serveur iBus
+        @self.sio.event
+        async def command_updated(data):
+            """Commande mise à jour par le serveur"""
+            self.logger.debug(f"Commande mise à jour: {data}")
+            await self._trigger_callback('command_updated', data)
+        
+        @self.sio.event
+        async def command_update_confirmed(data):
+            """Confirmation de mise à jour de commande"""
+            self.logger.info(f"Commande confirmée: {data.get('message', '')}")
+            await self._trigger_callback('command_update_confirmed', data)
+        
+        @self.sio.event
+        async def reset_confirmed(data):
+            """Confirmation de réinitialisation"""
+            self.logger.info(f"Reset confirmé: {data.get('message', '')}")
+            await self._trigger_callback('reset_confirmed', data)
+        
+        @self.sio.event
+        async def emergency_stop_confirmed(data):
+            """Confirmation d'arrêt d'urgence"""
+            self.logger.warning(f"Arrêt d'urgence confirmé: {data.get('message', '')}")
+            await self._trigger_callback('emergency_stop_confirmed', data)
+        
+        @self.sio.event
+        async def status_response(data):
+            """Réponse de statut du serveur"""
+            self.logger.debug(f"Statut reçu: {data}")
+            await self._trigger_callback('status_response', data)
+        
+        @self.sio.event
+        async def error_occurred(data):
+            """Erreur du serveur"""
+            self.logger.error(f"Erreur serveur: {data.get('error', '')} - {data.get('message', '')}")
+            await self._trigger_callback('error_occurred', data)
+        
+        @self.sio.event
+        async def client_connected(data):
+            """Nouveau client connecté"""
+            self.logger.info(f"Nouveau client connecté: {data}")
+            await self._trigger_callback('client_connected', data)
+        
+        @self.sio.event
+        async def client_disconnected(data):
+            """Client déconnecté"""
+            self.logger.info(f"Client déconnecté: {data}")
+            await self._trigger_callback('client_disconnected', data)
+    
+    async def _trigger_callback(self, event: str, data: Any):
+        """Déclenche les callbacks pour un événement"""
+        if event in self.event_callbacks:
+            for callback in self.event_callbacks[event]:
+                try:
+                    if asyncio.iscoroutinefunction(callback):
+                        await callback(data)
+                    else:
+                        callback(data)
+                except Exception as e:
+                    self.logger.error(f"Erreur dans le callback {event}: {e}")
+    
+    def on_event(self, event: str, callback: Callable):
+        """
+        Enregistre un callback pour un événement
+        
+        Args:
+            event: Nom de l'événement
+            callback: Fonction callback à appeler
+        """
+        if event not in self.event_callbacks:
+            self.event_callbacks[event] = []
+        self.event_callbacks[event].append(callback)
+    
+    async def connect(self) -> bool:
+        """
+        Se connecte au serveur WebSocket
+        
+        Returns:
+            True si la connexion réussit, False sinon
+        """
+        try:
+            await self.sio.connect(self.server_url)
+            # Attendre un peu pour confirmer la connexion
+            await asyncio.sleep(0.5)
+            return self.connection_status.connected
+        except Exception as e:
+            self.logger.error(f"Erreur de connexion: {e}")
+            return False
+    
+    async def disconnect(self):
+        """Se déconnecte du serveur WebSocket"""
+        if self.connection_status.connected:
+            await self.sio.disconnect()
+    
+    async def send_command(self, command: IBusChannelValues) -> bool:
+        """
+        Envoie une commande de contrôle
+        
+        Args:
+            command: Valeurs des canaux iBus
+            
+        Returns:
+            True si la commande est envoyée, False sinon
+        """
+        if not self.connection_status.connected:
+            self.logger.warning("Non connecté au serveur")
+            return False
+        
+        try:
+            command_dict = asdict(command)
+            await self.sio.emit('update_command', command_dict)
+            self.logger.debug(f"Commande envoyée: {command_dict}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de l'envoi de commande: {e}")
+            return False
+    
+    async def send_throttle(self, throttle: int) -> bool:
+        """
+        Envoie une commande de throttle uniquement
+        
+        Args:
+            throttle: Valeur du throttle (0-2000)
+            
+        Returns:
+            True si la commande est envoyée, False sinon
+        """
+        command = IBusChannelValues(throttle=throttle)
+        return await self.send_command(command)
+    
+    async def send_roll_pitch_yaw(self, roll: int, pitch: int, yaw: int) -> bool:
+        """
+        Envoie des commandes de contrôle d'attitude
+        
+        Args:
+            roll: Valeur du roll (0-2000)
+            pitch: Valeur du pitch (0-2000)
+            yaw: Valeur du yaw (0-2000)
+            
+        Returns:
+            True si la commande est envoyée, False sinon
+        """
+        command = IBusChannelValues(roll=roll, pitch=pitch, yaw=yaw)
+        return await self.send_command(command)
+    
+    async def reset_command(self) -> bool:
+        """
+        Remet tous les canaux à la position neutre
+        
+        Returns:
+            True si la commande est envoyée, False sinon
+        """
+        if not self.connection_status.connected:
+            self.logger.warning("Non connecté au serveur")
+            return False
+        
+        try:
+            await self.sio.emit('reset_command')
+            self.logger.info("Commande de reset envoyée")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors du reset: {e}")
+            return False
+    
+    async def emergency_stop(self) -> bool:
+        """
+        Arrêt d'urgence (throttle à 0)
+        
+        Returns:
+            True si la commande est envoyée, False sinon
+        """
+        if not self.connection_status.connected:
+            self.logger.warning("Non connecté au serveur")
+            return False
+        
+        try:
+            await self.sio.emit('emergency_stop')
+            self.logger.warning("Arrêt d'urgence envoyé")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de l'arrêt d'urgence: {e}")
+            return False
+    
+    async def get_status(self) -> bool:
+        """
+        Demande le statut du serveur
+        
+        Returns:
+            True si la demande est envoyée, False sinon
+        """
+        if not self.connection_status.connected:
+            self.logger.warning("Non connecté au serveur")
+            return False
+        
+        try:
+            await self.sio.emit('get_status')
+            self.logger.debug("Demande de statut envoyée")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la demande de statut: {e}")
+            return False
+    
+    def is_connected(self) -> bool:
+        """
+        Vérifie si le client est connecté
+        
+        Returns:
+            True si connecté, False sinon
+        """
+        return self.connection_status.connected
+    
+    def get_connection_status(self) -> WebSocketConnectionStatus:
+        """
+        Récupère le statut de connexion
+        
+        Returns:
+            Statut de connexion
+        """
+        return self.connection_status
+    
+    async def wait_for_connection(self, timeout: float = 10.0) -> bool:
+        """
+        Attend que la connexion soit établie
+        
+        Args:
+            timeout: Timeout d'attente en secondes
+            
+        Returns:
+            True si connecté dans le délai, False sinon
+        """
+        start_time = time.time()
+        while not self.connection_status.connected and (time.time() - start_time) < timeout:
+            await asyncio.sleep(0.1)
+        return self.connection_status.connected
+    
+    async def __aenter__(self):
+        """Context manager entry"""
+        await self.connect()
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit"""
+        await self.disconnect()
+
+
+class WebSocketIBusClientSync:
+    """
+    Version synchrone du client WebSocket iBus pour compatibilité
+    
+    Encapsule WebSocketIBusClient et exécute les coroutines de manière synchrone.
+    """
+    
+    def __init__(self, **kwargs):
+        """Initialise le client synchrone"""
+        self.async_client = WebSocketIBusClient(**kwargs)
+        self._loop = None
+    
+    def _get_loop(self):
+        """Récupère ou crée la boucle d'événements"""
+        try:
+            loop = asyncio.get_running_loop()
+            # Si on est dans une boucle en cours, on ne peut pas utiliser run_until_complete
+            # On utilise une approche différente
+            return None
+        except RuntimeError:
+            # Pas de boucle en cours, on peut en créer une
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            return loop
+    
+    def connect(self) -> bool:
+        """Se connecte au serveur (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            # On est dans une boucle en cours, on ne peut pas utiliser run_until_complete
+            # On retourne False pour indiquer qu'on ne peut pas se connecter de manière synchrone
+            return False
+        return loop.run_until_complete(self.async_client.connect())
+    
+    def disconnect(self):
+        """Se déconnecte du serveur (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return
+        loop.run_until_complete(self.async_client.disconnect())
+    
+    def send_command(self, command: IBusChannelValues) -> bool:
+        """Envoie une commande (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.send_command(command))
+    
+    def send_throttle(self, throttle: int) -> bool:
+        """Envoie une commande de throttle (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.send_throttle(throttle))
+    
+    def send_roll_pitch_yaw(self, roll: int, pitch: int, yaw: int) -> bool:
+        """Envoie des commandes d'attitude (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.send_roll_pitch_yaw(roll, pitch, yaw))
+    
+    def reset_command(self) -> bool:
+        """Reset (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.reset_command())
+    
+    def emergency_stop(self) -> bool:
+        """Arrêt d'urgence (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.emergency_stop())
+    
+    def get_status(self) -> bool:
+        """Demande le statut (synchrone)"""
+        loop = self._get_loop()
+        if loop is None:
+            return False
+        return loop.run_until_complete(self.async_client.get_status())
+    
+    def is_connected(self) -> bool:
+        """Vérifie la connexion (synchrone)"""
+        return self.async_client.is_connected()
+    
+    def get_connection_status(self) -> WebSocketConnectionStatus:
+        """Récupère le statut de connexion (synchrone)"""
+        return self.async_client.get_connection_status()
+    
+    def on_event(self, event: str, callback: Callable):
+        """Enregistre un callback (synchrone)"""
+        self.async_client.on_event(event, callback)
+    
+    def __enter__(self):
+        """Context manager entry (synchrone)"""
+        self.connect()
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit (synchrone)"""
+        self.disconnect()

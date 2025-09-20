@@ -439,7 +439,7 @@ async def stream_drone_state():
                     continue
                 
                 # Récupérer l'état du drone
-                state_data = orchestrator._get_state()
+                state_data = await orchestrator._get_state()
                 
                 # Ajouter un timestamp pour le stream
                 if state_data["success"] and state_data["data"]:

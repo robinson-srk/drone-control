@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from src.core.orchestrator import DroneOrchestrator
 from src.core.controllers_robust_offsets import AcroCommand, AngularRates3D
 from src.utils.ibus_mapper import IBusCommand, AngularRates3D as MapperAngularRates3D
-from src.core.t265.poc import DroneStateT265, Translation3D, LinearVelocity3D, QuaternionXYZW
+from src.core.t265.poc import DroneStateT265, Translation3D, LinearVelocity3D, QuaternionXYZW, AngularVelocity3D
 
 
 class MockDroneState:
@@ -22,8 +22,8 @@ class MockDroneState:
         self.translation = Translation3D(x, y, z)
         self.velocity = LinearVelocity3D(vx, vy, vz)
         self.acceleration = LinearVelocity3D(0.0, 0.0, 0.0)
-        self.angular_velocity = AngularRates3D(0.0, 0.0, 0.0)
-        self.angular_acceleration = AngularRates3D(0.0, 0.0, 0.0)
+        self.angular_velocity = AngularVelocity3D(0.0, 0.0, 0.0)
+        self.angular_acceleration = AngularVelocity3D(0.0, 0.0, 0.0)
         self.rotation = QuaternionXYZW(0.0, 0.0, 0.0, 1.0)
     
     def euler_rpy(self):
@@ -322,14 +322,15 @@ class TestOrchestratorIntegration:
         assert any("Démarrage de la calibration T265" in msg for msg in log_messages)
         assert any("Calibration T265 réussie" in msg for msg in log_messages)
 
-    def test_get_state_success(self, orchestrator):
+    @pytest.mark.asyncio
+    async def test_get_state_success(self, orchestrator):
         """Test de récupération d'état réussie"""
         # Mock de l'état du T265
         mock_state = MockDroneState(x=1.0, y=2.0, z=3.0, vx=0.1, vy=0.2, vz=0.3)
-        orchestrator.t265.get_calibrated_state = MagicMock(return_value=mock_state)
+        orchestrator.t265.get_calibrated_state = AsyncMock(return_value=mock_state)
         
         # Exécuter _get_state
-        result = orchestrator._get_state()
+        result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is True
@@ -347,39 +348,42 @@ class TestOrchestratorIntegration:
         assert data["loop_count"] == 0
         assert "timestamp" in data
 
-    def test_get_state_t265_not_initialized(self, orchestrator):
+    @pytest.mark.asyncio
+    async def test_get_state_t265_not_initialized(self, orchestrator):
         """Test de récupération d'état avec T265 non initialisé"""
         # Simuler T265 non initialisé
         orchestrator.t265 = None
         
         # Exécuter _get_state
-        result = orchestrator._get_state()
+        result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is False
         assert "T265 non initialisé" in result["message"]
         assert result["data"] is None
 
-    def test_get_state_t265_no_data(self, orchestrator):
+    @pytest.mark.asyncio
+    async def test_get_state_t265_no_data(self, orchestrator):
         """Test de récupération d'état avec T265 sans données"""
         # Mock d'un état None
-        orchestrator.t265.get_calibrated_state = MagicMock(return_value=None)
+        orchestrator.t265.get_calibrated_state = AsyncMock(return_value=None)
         
         # Exécuter _get_state
-        result = orchestrator._get_state()
+        result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is False
         assert "État T265 non disponible" in result["message"]
         assert result["data"] is None
 
-    def test_get_state_error(self, orchestrator):
+    @pytest.mark.asyncio
+    async def test_get_state_error(self, orchestrator):
         """Test de récupération d'état avec erreur"""
         # Mock d'une erreur
-        orchestrator.t265.get_calibrated_state = MagicMock(side_effect=Exception("Erreur T265"))
+        orchestrator.t265.get_calibrated_state = AsyncMock(side_effect=Exception("Erreur T265"))
         
         # Exécuter _get_state
-        result = orchestrator._get_state()
+        result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is False
@@ -387,16 +391,17 @@ class TestOrchestratorIntegration:
         assert "Erreur T265" in result["error"]
         assert result["data"] is None
 
-    def test_get_state_orientation_conversion(self, orchestrator):
+    @pytest.mark.asyncio
+    async def test_get_state_orientation_conversion(self, orchestrator):
         """Test de conversion d'orientation quaternion -> Euler"""
         # Mock d'un état avec orientation spécifique
         mock_state = MockDroneState()
         # Simuler une rotation de 90° autour de l'axe Z (yaw)
         mock_state.rotation = QuaternionXYZW(0.0, 0.0, 0.707, 0.707)  # 90° yaw
-        orchestrator.t265.get_calibrated_state = MagicMock(return_value=mock_state)
+        orchestrator.t265.get_calibrated_state = AsyncMock(return_value=mock_state)
         
         # Exécuter _get_state
-        result = orchestrator._get_state()
+        result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is True

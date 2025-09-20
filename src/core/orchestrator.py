@@ -125,7 +125,7 @@ class DroneOrchestrator:
                 "error": str(e)
             }
     
-    def _get_state(self) -> dict:
+    async def _get_state(self) -> dict:
         """Récupère l'état actuel du drone (position, orientation, vitesse)"""
         try:
             if not self.t265:
@@ -136,7 +136,7 @@ class DroneOrchestrator:
                 }
             
             # Récupérer l'état calibré du T265
-            state = self.t265.get_calibrated_state()
+            state = await self.t265.get_calibrated_state()
             if not state:
                 return {
                     "success": False,
@@ -173,9 +173,9 @@ class DroneOrchestrator:
             
             # Informations supplémentaires
             angular_velocity = (
-                state.angular_velocity.p,
-                state.angular_velocity.q,
-                state.angular_velocity.r
+                state.angular_velocity.x,
+                state.angular_velocity.y,
+                state.angular_velocity.z
             )
             
             return {

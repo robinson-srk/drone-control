@@ -407,12 +407,14 @@
 
         // Variables d'état
         let statusInterval;
+        let logsInterval;
         let isConnected = false;
 
         // Initialisation
         document.addEventListener('DOMContentLoaded', function() {
             log('Interface web démarrée', 'INFO');
             startStatusRefresh();
+            startLogsRefresh();
             testConnection();
         });
 
@@ -713,16 +715,66 @@
             }, 5000);
         }
 
+        // Récupération des logs depuis l'API
+        async function fetchLogs() {
+            if (!isConnected) return;
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/logs?last_n=50`);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.success) {
+                        updateLogsDisplay(data.logs);
+                    }
+                }
+            } catch (error) {
+                console.error('Erreur lors de la récupération des logs:', error);
+            }
+        }
+
+        // Mise à jour de l'affichage des logs
+        function updateLogsDisplay(logs) {
+            const logsContainer = document.getElementById('logs');
+            
+            // Garder seulement les 100 derniers logs pour éviter la surcharge
+            const recentLogs = logs.slice(-100);
+            
+            logsContainer.innerHTML = '';
+            
+            recentLogs.forEach(logEntry => {
+                const logElement = document.createElement('div');
+                logElement.className = 'log-entry';
+                logElement.innerHTML = `
+                    <span class="log-time">[${logEntry.timestamp}]</span>
+                    <span class="log-level ${logEntry.level}">${logEntry.level}:</span>
+                    <span>${logEntry.message}</span>
+                `;
+                logsContainer.appendChild(logElement);
+            });
+            
+            // Scroll vers le bas
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+        }
+
         // Démarrage de la surveillance du statut
         function startStatusRefresh() {
             updateStatus();
             statusInterval = setInterval(updateStatus, REFRESH_INTERVAL);
         }
 
+        // Démarrage de la surveillance des logs
+        function startLogsRefresh() {
+            fetchLogs();
+            logsInterval = setInterval(fetchLogs, 2000); // Récupère les logs toutes les 2 secondes
+        }
+
         // Nettoyage à la fermeture
         window.addEventListener('beforeunload', function() {
             if (statusInterval) {
                 clearInterval(statusInterval);
+            }
+            if (logsInterval) {
+                clearInterval(logsInterval);
             }
         });
     </script>

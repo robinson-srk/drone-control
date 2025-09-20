@@ -21,21 +21,23 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Import des composants avec gestion d'erreur
-try:
-    from config import setup_imports, get_orchestrator
-    
-    # Configurer les imports
-    setup_imports()
-    
-    # Importer l'orchestrateur
-    DroneOrchestrator = get_orchestrator()
-    logger.info("✅ Orchestrateur importé avec succès")
-        
-except ImportError as e:
-    logger.warning(f"⚠️  Erreur d'import de l'orchestrateur: {e}")
-    logger.info("💡 L'API fonctionnera en mode simulation")
-    DroneOrchestrator = None
+# Résolution robuste des chemins (fonctionne comme script ou module)
+CURRENT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = CURRENT_DIR.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+# Import des composants (laisser les erreurs remonter pour faire échouer le démarrage)
+# Toujours cibler explicitement le module local de l'API pour éviter le conflit
+# avec le package racine `config/`
+from api_server.config import setup_imports, get_orchestrator
+
+# Configurer les imports (ajoute `src/` au sys.path)
+setup_imports()
+
+# Importer l'orchestrateur
+DroneOrchestrator = get_orchestrator()
+logger.info("✅ Orchestrateur importé avec succès")
 
 # Création de l'application FastAPI
 app = FastAPI(title="Drone Orchestrator API", version="1.0.0")
@@ -53,13 +55,15 @@ app.add_middleware(
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-# Monter les fichiers statiques
-app.mount("/static", StaticFiles(directory="static"), name="static")
+# Monter les fichiers statiques (chemin absolu, robuste au CWD)
+STATIC_DIR = CURRENT_DIR / "static"
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.get("/")
 async def read_index():
     """Sert la page d'accueil"""
-    return FileResponse("static/index.html")
+    index_path = STATIC_DIR / "index.html"
+    return FileResponse(str(index_path))
 
 # Modèles Pydantic pour les requêtes
 class StartRequest(BaseModel):
@@ -353,6 +357,32 @@ async def set_target_yaw(request: YawRequest):
         raise
     except Exception as e:
         logger.error(f"Erreur lors du changement de yaw: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+@app.get("/api/logs")
+async def get_logs(last_n: Optional[int] = None):
+    """Récupère les logs de l'orchestrateur"""
+    try:
+        if not orchestrator:
+            raise HTTPException(
+                status_code=400,
+                detail="Aucun orchestrateur en cours d'exécution"
+            )
+        
+        logs = orchestrator.get_logs(last_n)
+        return {
+            "success": True,
+            "logs": logs,
+            "count": len(logs)
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erreur lors de la récupération des logs: {e}")
         raise HTTPException(
             status_code=500,
             detail=str(e)

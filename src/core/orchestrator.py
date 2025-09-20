@@ -8,8 +8,10 @@ import asyncio
 import time
 import signal
 import sys
-from typing import Optional, Tuple
+import logging
+from typing import Optional, Tuple, List
 import numpy as np
+from collections import deque
 
 # Import des composants
 from src.core.t265.t265_interface import T265Async
@@ -29,7 +31,8 @@ class DroneOrchestrator:
                  mass: float = 1.0,
                  ibus_server_url: str = "http://localhost:5000",
                  enable_offset_estimation: bool = True,
-                 loop_rate_hz: float = 100.0):
+                 loop_rate_hz: float = 100.0,
+                 max_logs: int = 1000):
         """
         Initialise l'orchestrateur
         
@@ -40,12 +43,18 @@ class DroneOrchestrator:
             ibus_server_url: URL du serveur iBus
             enable_offset_estimation: Active l'estimation d'offset d'angle
             loop_rate_hz: Fréquence de la boucle de contrôle en Hz
+            max_logs: Nombre maximum de logs à conserver
         """
         self.target_position = np.array(target_position, dtype=float)
         self.target_yaw = target_yaw
         self.mass = mass
         self.loop_rate_hz = loop_rate_hz
         self.dt = 1.0 / loop_rate_hz
+        
+        # Système de logs
+        self.logs = deque(maxlen=max_logs)
+        self.logger = logging.getLogger(f"DroneOrchestrator_{id(self)}")
+        self.logger.setLevel(logging.INFO)
         
         # Composants
         self.controller = DroneControllerRobust(mass=mass, enable_offset_estimation=enable_offset_estimation)
@@ -64,28 +73,47 @@ class DroneOrchestrator:
         # Configuration du logging
         self.print_interval = max(1, int(loop_rate_hz / 10))  # Affiche toutes les 10 boucles
         
-        print(f"🚁 Orchestrateur asynchrone initialisé:")
-        print(f"   Position cible: {self.target_position} m")
-        print(f"   Yaw cible: {np.degrees(self.target_yaw):.1f}°")
-        print(f"   Fréquence: {loop_rate_hz} Hz")
-        print(f"   Masse: {mass} kg")
+        self.log("🚁 Orchestrateur asynchrone initialisé:")
+        self.log(f"   Position cible: {self.target_position} m")
+        self.log(f"   Yaw cible: {np.degrees(self.target_yaw):.1f}°")
+        self.log(f"   Fréquence: {loop_rate_hz} Hz")
+        self.log(f"   Masse: {mass} kg")
+    
+    def log(self, message: str, level: str = "INFO"):
+        """Ajoute un message aux logs avec timestamp"""
+        timestamp = time.strftime("%H:%M:%S")
+        log_entry = {
+            "timestamp": timestamp,
+            "level": level,
+            "message": message
+        }
+        self.logs.append(log_entry)
+        
+        # Affiche aussi dans la console pour le debug
+        print(f"[{timestamp}] {level}: {message}")
+    
+    def get_logs(self, last_n: Optional[int] = None) -> List[dict]:
+        """Récupère les logs (optionnellement les N derniers)"""
+        if last_n is None:
+            return list(self.logs)
+        return list(self.logs)[-last_n:]
     
     async def start(self) -> bool:
         """Démarre l'orchestrateur"""
-        print("🚀 Démarrage de l'orchestrateur...")
+        self.log("🚀 Démarrage de l'orchestrateur...")
         
         try:
             # Initialisation des composants (iBus sera connecté seulement quand armé)
-            print("📡 iBus sera connecté quand le drone sera armé")
+            self.log("📡 iBus sera connecté quand le drone sera armé")
             
             # Test de connexion T265
             try:
-                print("🔌 Test de connexion T265...")
+                self.log("🔌 Test de connexion T265...")
                 test_state = await self.t265.get_state()
                 pos = test_state.translation
-                print(f"✅ T265 connectée ! Position initiale: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+                self.log(f"✅ T265 connectée ! Position initiale: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
             except Exception as e:
-                print(f"❌ Erreur T265: {e}")
+                self.log(f"❌ Erreur T265: {e}", "ERROR")
             
             # Démarrage de la boucle de contrôle
             self.running = True
@@ -100,16 +128,16 @@ class DroneOrchestrator:
             
             self.control_task = loop.create_task(self._control_loop())
             
-            print("✅ Orchestrateur démarré")
+            self.log("✅ Orchestrateur démarré")
             return True
             
         except Exception as e:
-            print(f"❌ Erreur lors du démarrage: {e}")
+            self.log(f"❌ Erreur lors du démarrage: {e}", "ERROR")
             return False
     
     async def stop(self):
         """Arrête l'orchestrateur"""
-        print("⏹️  Arrêt de l'orchestrateur...")
+        self.log("⏹️  Arrêt de l'orchestrateur...")
         
         self.running = False
         
@@ -128,23 +156,23 @@ class DroneOrchestrator:
         # Statistiques finales
         if self.start_time:
             total_time = time.time() - self.start_time
-            print(f"📊 Statistiques finales:")
-            print(f"   Boucles exécutées: {self.loop_count}")
-            print(f"   Temps total: {total_time:.2f}s")
+            self.log(f"📊 Statistiques finales:")
+            self.log(f"   Boucles exécutées: {self.loop_count}")
+            self.log(f"   Temps total: {total_time:.2f}s")
             if total_time > 0:
-                print(f"   Fréquence moyenne: {self.loop_count/total_time:.1f} Hz")
+                self.log(f"   Fréquence moyenne: {self.loop_count/total_time:.1f} Hz")
         
-        print("✅ Orchestrateur arrêté")
+        self.log("✅ Orchestrateur arrêté")
     
     def set_target_position(self, x: float, y: float, z: float):
         """Change la position cible"""
         self.target_position = np.array([x, y, z], dtype=float)
-        print(f"🎯 Nouvelle position cible: ({x}, {y}, {z}) m")
+        self.log(f"🎯 Nouvelle position cible: ({x}, {y}, {z}) m")
     
     def set_target_yaw(self, yaw_rad: float):
         """Change le yaw cible"""
         self.target_yaw = yaw_rad
-        print(f"🎯 Nouveau yaw cible: {np.degrees(yaw_rad):.1f}°")
+        self.log(f"🎯 Nouveau yaw cible: {np.degrees(yaw_rad):.1f}°")
     
     async def arm(self):
         """Arme le drone pour le vol"""
@@ -152,14 +180,14 @@ class DroneOrchestrator:
             # Établir la connexion iBus seulement quand armé
             await self.ibus_client.start()
             if await self.ibus_client.is_server_healthy():
-                print("✅ Serveur iBus connecté")
+                self.log("✅ Serveur iBus connecté")
             else:
-                print("⚠️  Serveur iBus non accessible, mode simulation")
+                self.log("⚠️  Serveur iBus non accessible, mode simulation")
             
             self.armed = True
-            print("🔓 Drone armé - Prêt au vol")
+            self.log("🔓 Drone armé - Prêt au vol")
         except Exception as e:
-            print(f"❌ Erreur lors de l'armement: {e}")
+            self.log(f"❌ Erreur lors de l'armement: {e}", "ERROR")
             self.armed = False
     
     async def disarm(self):
@@ -167,10 +195,10 @@ class DroneOrchestrator:
         self.armed = False
         try:
             await self.ibus_client.close()
-            print("📡 Connexion iBus fermée")
+            self.log("📡 Connexion iBus fermée")
         except Exception as e:
-            print(f"⚠️  Erreur lors de la fermeture iBus: {e}")
-        print("🔒 Drone désarmé")
+            self.log(f"⚠️  Erreur lors de la fermeture iBus: {e}", "WARNING")
+        self.log("🔒 Drone désarmé")
     
     def is_armed(self) -> bool:
         """Vérifie si le drone est armé"""
@@ -202,7 +230,7 @@ class DroneOrchestrator:
             return True
             
         except Exception as e:
-            print(f"❌ Erreur envoi iBus: {e}")
+            self.log(f"❌ Erreur envoi iBus: {e}", "ERROR")
             return False
     
     def print_status(self, acro_cmd: AcroCommand, ibus_cmd: IBusCommand, 
@@ -213,21 +241,21 @@ class DroneOrchestrator:
             vel = current_state.velocity
             r, p, y = current_state.euler_rpy()
             
-            print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: {'🔓' if self.armed else '🔒'}")
-            print(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
-            print(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
-            print(f"📊 Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
-            print(f"🔄 Angles RPY: ({np.degrees(r):+.1f}, {np.degrees(p):+.1f}, {np.degrees(y):+.1f})°")
-            print(f"🚀 Commande ACRO: thrust={acro_cmd.thrust:.2f}N, rates=({np.degrees(acro_cmd.rates.p):+.1f}, {np.degrees(acro_cmd.rates.q):+.1f}, {np.degrees(acro_cmd.rates.r):+.1f})°/s")
-            print(f"📡 Commande iBus: throttle={ibus_cmd.throttle_us}µs, roll={ibus_cmd.roll_us}µs, pitch={ibus_cmd.pitch_us}µs, yaw={ibus_cmd.yaw_us}µs")
+            self.log(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: {'🔓' if self.armed else '🔒'}")
+            self.log(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+            self.log(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
+            self.log(f"📊 Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
+            self.log(f"🔄 Angles RPY: ({np.degrees(r):+.1f}, {np.degrees(p):+.1f}, {np.degrees(y):+.1f})°")
+            self.log(f"🚀 Commande ACRO: thrust={acro_cmd.thrust:.2f}N, rates=({np.degrees(acro_cmd.rates.p):+.1f}, {np.degrees(acro_cmd.rates.q):+.1f}, {np.degrees(acro_cmd.rates.r):+.1f})°/s")
+            self.log(f"📡 Commande iBus: throttle={ibus_cmd.throttle_us}µs, roll={ibus_cmd.roll_us}µs, pitch={ibus_cmd.pitch_us}µs, yaw={ibus_cmd.yaw_us}µs")
             
             # Info du contrôleur
             controller_info = self.controller.get_controller_info()
-            print(f"🎛️  Offsets estimés: {controller_info['estimated_angle_offset_deg']}°")
+            self.log(f"🎛️  Offsets estimés: {controller_info['estimated_angle_offset_deg']}°")
     
     async def _control_loop(self):
         """Boucle principale de contrôle à 100Hz"""
-        print(f"🚀 Démarrage de la boucle de contrôle à {self.loop_rate_hz} Hz")
+        self.log(f"🚀 Démarrage de la boucle de contrôle à {self.loop_rate_hz} Hz")
         
         while self.running:
             loop_start = time.time()
@@ -240,7 +268,7 @@ class DroneOrchestrator:
                 if self.loop_count % 50 == 0:
                     pos = current_state.translation
                     vel = current_state.velocity
-                    print(f"📡 T265 - Position: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m | Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
+                    self.log(f"📡 T265 - Position: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m | Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
                 
                 # 2. Calcul de la commande de contrôle (seulement si armé)
                 if self.armed:
@@ -266,42 +294,44 @@ class DroneOrchestrator:
                     self.print_status(acro_cmd, ibus_cmd, current_state, loop_time)
                 else:
                     # Mode désarmé - reset à neutre et pas de commandes iBus
-                    try:
-                        await self.ibus_client.reset_to_neutral()
-                    except Exception as e:
-                        print(f"⚠️  Erreur reset_to_neutral: {e}")
+                    # Seulement si le client iBus est initialisé
+                    if self.ibus_client.session:
+                        try:
+                            await self.ibus_client.reset_to_neutral()
+                        except Exception as e:
+                            self.log(f"⚠️  Erreur reset_to_neutral: {e}", "WARNING")
                     
                     # Affichage du statut (sans commandes)
                     loop_time = time.time() - loop_start
                     if self.loop_count % self.print_interval == 0:
                         pos = current_state.translation
-                        print(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: 🔒 (Mode surveillance)")
-                        print(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
-                        print(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
+                        self.log(f"\n🔄 Boucle #{self.loop_count:04d} | Temps: {loop_time:.3f}s | Armé: 🔒 (Mode surveillance)")
+                        self.log(f"📍 Position actuelle: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m")
+                        self.log(f"🎯 Position cible:    ({self.target_position[0]:+.3f}, {self.target_position[1]:+.3f}, {self.target_position[2]:+.3f}) m")
                 
                 # 6. Contrôle du timing
                 elapsed = time.time() - loop_start
                 if elapsed < self.dt:
                     await asyncio.sleep(self.dt - elapsed)
                 else:
-                    print(f"⚠️  Boucle trop lente: {elapsed*1000:.1f}ms > {self.dt*1000:.1f}ms")
+                    self.log(f"⚠️  Boucle trop lente: {elapsed*1000:.1f}ms > {self.dt*1000:.1f}ms", "WARNING")
                 
                 self.loop_count += 1
                 
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                print(f"❌ Erreur dans la boucle de contrôle: {e}")
+                self.log(f"❌ Erreur dans la boucle de contrôle: {e}", "ERROR")
                 await asyncio.sleep(self.dt)
     
     async def emergency_stop(self):
         """Arrêt d'urgence"""
-        print("🛑 ARRÊT D'URGENCE!")
+        self.log("🛑 ARRÊT D'URGENCE!", "ERROR")
         await self.disarm()
         try:
             await self.ibus_client.emergency_stop()
         except Exception as e:
-            print(f"⚠️  Erreur lors de l'arrêt d'urgence: {e}")
+            self.log(f"⚠️  Erreur lors de l'arrêt d'urgence: {e}", "ERROR")
     
     async def __aenter__(self):
         """Context manager entry"""

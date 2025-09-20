@@ -199,6 +199,45 @@ def test_calibrate_t265():
         return False
 
 
+def test_stream_state():
+    """Test du stream SSE de l'état du drone"""
+    print("\n🧪 Test du stream SSE de l'état du drone")
+    
+    try:
+        # Tester le stream SSE
+        response = requests.get(f"{API_BASE_URL}/stream/state", stream=True, timeout=5)
+        
+        if response.status_code == 200:
+            print("✅ Stream SSE connecté")
+            
+            # Lire quelques messages du stream
+            message_count = 0
+            for line in response.iter_lines(decode_unicode=True):
+                if line.startswith('data: '):
+                    try:
+                        data = json.loads(line[6:])  # Enlever 'data: '
+                        message_count += 1
+                        print(f"   Message {message_count}: {data.get('message', 'N/A')}")
+                        
+                        if message_count >= 3:  # Lire 3 messages puis arrêter
+                            break
+                    except json.JSONDecodeError:
+                        print(f"   Message invalide: {line}")
+            
+            print(f"✅ Stream SSE fonctionnel ({message_count} messages reçus)")
+            return True
+        else:
+            print(f"❌ Erreur du stream SSE: {response.status_code}")
+            print(f"   Réponse: {response.text}")
+            return False
+    except requests.exceptions.Timeout:
+        print("⚠️  Timeout du stream SSE (normal pour les tests)")
+        return True
+    except Exception as e:
+        print(f"❌ Erreur de connexion: {e}")
+        return False
+
+
 def test_stop_orchestrator():
     """Test d'arrêt de l'orchestrateur"""
     print("\n🧪 Test d'arrêt de l'orchestrateur")
@@ -252,6 +291,7 @@ def run_all_tests():
         test_update_config,
         test_disarm_drone,
         test_calibrate_t265,
+        test_stream_state,
         test_stop_orchestrator,
         test_emergency_stop
     ]

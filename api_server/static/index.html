@@ -200,6 +200,96 @@
             color: #34495e;
         }
 
+        /* Styles pour la visualisation de l'état du drone */
+        .drone-state-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .state-section {
+            background: #34495e;
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid #4a5f7a;
+        }
+
+        .state-section h4 {
+            margin: 0 0 15px 0;
+            color: #ecf0f1;
+            font-size: 14px;
+            font-weight: bold;
+            text-align: center;
+            border-bottom: 1px solid #4a5f7a;
+            padding-bottom: 8px;
+        }
+
+        .position-display,
+        .orientation-display,
+        .velocity-display,
+        .target-display,
+        .status-display {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .coord,
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 0;
+            border-bottom: 1px solid #4a5f7a;
+        }
+
+        .coord:last-child,
+        .status-item:last-child {
+            border-bottom: none;
+        }
+
+        .coord-label,
+        .status-label {
+            color: #bdc3c7;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .coord-value,
+        .status-value {
+            color: #2ecc71;
+            font-weight: bold;
+            font-size: 13px;
+            font-family: 'Courier New', monospace;
+            background: #2c3e50;
+            padding: 2px 8px;
+            border-radius: 4px;
+            min-width: 60px;
+            text-align: right;
+        }
+
+        .status-value {
+            color: #f39c12;
+        }
+
+        /* Couleurs spécifiques pour les différentes sections */
+        .position-display .coord-value {
+            color: #3498db;
+        }
+
+        .orientation-display .coord-value {
+            color: #e74c3c;
+        }
+
+        .velocity-display .coord-value {
+            color: #9b59b6;
+        }
+
+        .target-display .coord-value {
+            color: #f39c12;
+        }
+
         .logs {
             background: #2c3e50;
             color: #ecf0f1;
@@ -384,6 +474,107 @@
                 </div>
             </div>
 
+            <!-- Visualisation de l'état du drone -->
+            <div class="card">
+                <h3>📊 État du Drone en Temps Réel</h3>
+                <div class="drone-state-container">
+                    <!-- Position -->
+                    <div class="state-section">
+                        <h4>📍 Position (m)</h4>
+                        <div class="position-display">
+                            <div class="coord">
+                                <span class="coord-label">X:</span>
+                                <span class="coord-value" id="pos-x">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Y:</span>
+                                <span class="coord-value" id="pos-y">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Z:</span>
+                                <span class="coord-value" id="pos-z">0.000</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Orientation -->
+                    <div class="state-section">
+                        <h4>🧭 Orientation (°)</h4>
+                        <div class="orientation-display">
+                            <div class="coord">
+                                <span class="coord-label">Roll:</span>
+                                <span class="coord-value" id="roll">0.0</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Pitch:</span>
+                                <span class="coord-value" id="pitch">0.0</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Yaw:</span>
+                                <span class="coord-value" id="yaw">0.0</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Vitesse -->
+                    <div class="state-section">
+                        <h4>⚡ Vitesse (m/s)</h4>
+                        <div class="velocity-display">
+                            <div class="coord">
+                                <span class="coord-label">Vx:</span>
+                                <span class="coord-value" id="vel-x">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Vy:</span>
+                                <span class="coord-value" id="vel-y">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Vz:</span>
+                                <span class="coord-value" id="vel-z">0.000</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cible -->
+                    <div class="state-section">
+                        <h4>🎯 Cible</h4>
+                        <div class="target-display">
+                            <div class="coord">
+                                <span class="coord-label">X:</span>
+                                <span class="coord-value" id="target-x">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Y:</span>
+                                <span class="coord-value" id="target-y">0.000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Z:</span>
+                                <span class="coord-value" id="target-z">1.000</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Statut -->
+                    <div class="state-section">
+                        <h4>📈 Statut</h4>
+                        <div class="status-display">
+                            <div class="status-item">
+                                <span class="status-label">Armé:</span>
+                                <span class="status-value" id="armed-status">Non</span>
+                            </div>
+                            <div class="status-item">
+                                <span class="status-label">Boucles:</span>
+                                <span class="status-value" id="loop-count">0</span>
+                            </div>
+                            <div class="status-item">
+                                <span class="status-label">Uptime:</span>
+                                <span class="status-value" id="uptime">0.0s</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Logs -->
             <div class="card">
                 <h3>📝 Logs</h3>
@@ -411,6 +602,7 @@
         // Variables d'état
         let statusInterval;
         let logsInterval;
+        let stateEventSource = null;
         let isConnected = false;
 
         // Initialisation
@@ -418,6 +610,7 @@
             log('Interface web démarrée', 'INFO');
             startStatusRefresh();
             startLogsRefresh();
+            startStateStream();
             testConnection();
         });
 
@@ -816,6 +1009,89 @@
             logsInterval = setInterval(fetchLogs, 2000); // Récupère les logs toutes les 2 secondes
         }
 
+        // Fonctions pour le stream SSE de l'état du drone
+        function startStateStream() {
+            if (stateEventSource) {
+                stateEventSource.close();
+            }
+
+            stateEventSource = new EventSource(`${API_BASE_URL}/stream/state`);
+            
+            stateEventSource.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    updateDroneStateDisplay(data);
+                } catch (error) {
+                    console.error('Erreur lors du parsing des données SSE:', error);
+                }
+            };
+
+            stateEventSource.onerror = function(event) {
+                console.error('Erreur SSE:', event);
+                // Reconnexion automatique après 5 secondes
+                setTimeout(() => {
+                    if (isConnected) {
+                        startStateStream();
+                    }
+                }, 5000);
+            };
+
+            stateEventSource.onopen = function(event) {
+                console.log('Stream SSE connecté');
+            };
+        }
+
+        function stopStateStream() {
+            if (stateEventSource) {
+                stateEventSource.close();
+                stateEventSource = null;
+            }
+        }
+
+        function updateDroneStateDisplay(data) {
+            if (!data.success || !data.data) {
+                // Afficher un message d'erreur
+                document.getElementById('pos-x').textContent = 'N/A';
+                document.getElementById('pos-y').textContent = 'N/A';
+                document.getElementById('pos-z').textContent = 'N/A';
+                document.getElementById('roll').textContent = 'N/A';
+                document.getElementById('pitch').textContent = 'N/A';
+                document.getElementById('yaw').textContent = 'N/A';
+                document.getElementById('vel-x').textContent = 'N/A';
+                document.getElementById('vel-y').textContent = 'N/A';
+                document.getElementById('vel-z').textContent = 'N/A';
+                return;
+            }
+
+            const state = data.data;
+
+            // Mise à jour de la position
+            document.getElementById('pos-x').textContent = state.position.x.toFixed(3);
+            document.getElementById('pos-y').textContent = state.position.y.toFixed(3);
+            document.getElementById('pos-z').textContent = state.position.z.toFixed(3);
+
+            // Mise à jour de l'orientation (conversion radians -> degrés)
+            document.getElementById('roll').textContent = (state.orientation.roll * 180 / Math.PI).toFixed(1);
+            document.getElementById('pitch').textContent = (state.orientation.pitch * 180 / Math.PI).toFixed(1);
+            document.getElementById('yaw').textContent = (state.orientation.yaw * 180 / Math.PI).toFixed(1);
+
+            // Mise à jour de la vitesse
+            document.getElementById('vel-x').textContent = state.velocity.x.toFixed(3);
+            document.getElementById('vel-y').textContent = state.velocity.y.toFixed(3);
+            document.getElementById('vel-z').textContent = state.velocity.z.toFixed(3);
+
+            // Mise à jour de la cible
+            document.getElementById('target-x').textContent = state.target_position.x.toFixed(3);
+            document.getElementById('target-y').textContent = state.target_position.y.toFixed(3);
+            document.getElementById('target-z').textContent = state.target_position.z.toFixed(3);
+
+            // Mise à jour du statut
+            document.getElementById('armed-status').textContent = state.armed ? 'Oui' : 'Non';
+            document.getElementById('armed-status').style.color = state.armed ? '#e74c3c' : '#95a5a6';
+            document.getElementById('loop-count').textContent = state.loop_count.toLocaleString();
+            document.getElementById('uptime').textContent = state.uptime.toFixed(1) + 's';
+        }
+
         // Nettoyage à la fermeture
         window.addEventListener('beforeunload', function() {
             if (statusInterval) {
@@ -824,6 +1100,7 @@
             if (logsInterval) {
                 clearInterval(logsInterval);
             }
+            stopStateStream();
         });
     </script>
 </body>

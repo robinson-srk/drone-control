@@ -125,6 +125,102 @@ class DroneOrchestrator:
                 "error": str(e)
             }
     
+    def _get_state(self) -> dict:
+        """Récupère l'état actuel du drone (position, orientation, vitesse)"""
+        try:
+            if not self.t265:
+                return {
+                    "success": False,
+                    "message": "T265 non initialisé",
+                    "data": None
+                }
+            
+            # Récupérer l'état calibré du T265
+            state = self.t265.get_calibrated_state()
+            if not state:
+                return {
+                    "success": False,
+                    "message": "État T265 non disponible",
+                    "data": None
+                }
+            
+            # Extraire les données de position et orientation
+            position = (
+                state.translation.x,
+                state.translation.y,
+                state.translation.z
+            )
+            
+            velocity = (
+                state.velocity.x,
+                state.velocity.y,
+                state.velocity.z
+            )
+            
+            # Convertir la quaternion en angles d'Euler (roll, pitch, yaw)
+            roll, pitch, yaw = state.euler_rpy()
+            orientation = {
+                "roll": roll,
+                "pitch": pitch,
+                "yaw": yaw,
+                "quaternion": {
+                    "x": state.rotation.x,
+                    "y": state.rotation.y,
+                    "z": state.rotation.z,
+                    "w": state.rotation.w
+                }
+            }
+            
+            # Informations supplémentaires
+            angular_velocity = (
+                state.angular_velocity.p,
+                state.angular_velocity.q,
+                state.angular_velocity.r
+            )
+            
+            return {
+                "success": True,
+                "message": "État récupéré avec succès",
+                "data": {
+                    "position": {
+                        "x": position[0],
+                        "y": position[1],
+                        "z": position[2]
+                    },
+                    "velocity": {
+                        "x": velocity[0],
+                        "y": velocity[1],
+                        "z": velocity[2]
+                    },
+                    "orientation": orientation,
+                    "angular_velocity": {
+                        "roll": angular_velocity[0],
+                        "pitch": angular_velocity[1],
+                        "yaw": angular_velocity[2]
+                    },
+                    "target_position": {
+                        "x": self.target_position[0],
+                        "y": self.target_position[1],
+                        "z": self.target_position[2]
+                    },
+                    "target_yaw": self.target_yaw,
+                    "armed": self.armed,
+                    "loop_count": self.loop_count,
+                    "uptime": getattr(self, 'uptime', 0.0),
+                    "timestamp": time.time()
+                }
+            }
+            
+        except Exception as e:
+            error_msg = f"❌ Erreur lors de la récupération de l'état: {e}"
+            self.log(error_msg, "ERROR")
+            return {
+                "success": False,
+                "message": error_msg,
+                "error": str(e),
+                "data": None
+            }
+    
     async def start(self) -> bool:
         """Démarre l'orchestrateur"""
         self.log("🚀 Démarrage de l'orchestrateur...")

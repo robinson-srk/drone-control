@@ -262,6 +262,67 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/stream/state:
+    get:
+      tags:
+        - Drone Control
+      summary: Stream temps réel de l'état du drone
+      description: |
+        Stream Server-Sent Events (SSE) de l'état du drone en temps réel.
+        Retourne la position, orientation, vitesse et autres données du drone à 10Hz.
+        
+        **Format SSE:**
+        ```
+        data: {"success": true, "data": {...}}
+        
+        ```
+      responses:
+        "200":
+          description: Stream SSE actif
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Stream SSE contenant les données d'état du drone.
+                  Chaque message contient un objet JSON avec les propriétés suivantes:
+                  
+                  **Structure des données:**
+                  - `success`: boolean - Indique si les données sont valides
+                  - `message`: string - Message descriptif
+                  - `data`: object - Données de l'état du drone
+                    - `position`: object - Position (x, y, z) en mètres
+                    - `velocity`: object - Vitesse (x, y, z) en m/s
+                    - `orientation`: object - Orientation (roll, pitch, yaw) en radians
+                    - `angular_velocity`: object - Vitesse angulaire en rad/s
+                    - `target_position`: object - Position cible en mètres
+                    - `target_yaw`: number - Orientation cible en radians
+                    - `armed`: boolean - État d'armement
+                    - `loop_count`: number - Nombre de boucles de contrôle
+                    - `uptime`: number - Temps de fonctionnement en secondes
+                    - `timestamp`: number - Timestamp Unix
+                    - `stream_timestamp`: number - Timestamp du stream
+              example: |
+                data: {"success": true, "message": "État récupéré avec succès", "data": {"position": {"x": 0.0, "y": 0.0, "z": 1.0}, "velocity": {"x": 0.0, "y": 0.0, "z": 0.0}, "orientation": {"roll": 0.0, "pitch": 0.0, "yaw": 0.0}, "armed": false, "loop_count": 1000, "uptime": 10.0, "timestamp": 1640995200.0}}
+                
+        "400":
+          description: Aucun orchestrateur en cours d'exécution
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                data: {"success": false, "message": "Aucun orchestrateur en cours d'exécution", "data": null, "timestamp": 1640995200.0}
+                
+        "500":
+          description: Erreur interne du serveur
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                data: {"success": false, "message": "Erreur du stream: ...", "data": null, "timestamp": 1640995200.0}
+
   /api/target:
     post:
       tags:

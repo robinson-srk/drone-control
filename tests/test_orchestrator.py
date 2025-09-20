@@ -322,6 +322,91 @@ class TestOrchestratorIntegration:
         assert any("Démarrage de la calibration T265" in msg for msg in log_messages)
         assert any("Calibration T265 réussie" in msg for msg in log_messages)
 
+    def test_get_state_success(self, orchestrator):
+        """Test de récupération d'état réussie"""
+        # Mock de l'état du T265
+        mock_state = MockDroneState(x=1.0, y=2.0, z=3.0, vx=0.1, vy=0.2, vz=0.3)
+        orchestrator.t265.get_calibrated_state = MagicMock(return_value=mock_state)
+        
+        # Exécuter _get_state
+        result = orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is True
+        assert "État récupéré avec succès" in result["message"]
+        assert result["data"] is not None
+        
+        data = result["data"]
+        assert data["position"]["x"] == 1.0
+        assert data["position"]["y"] == 2.0
+        assert data["position"]["z"] == 3.0
+        assert data["velocity"]["x"] == 0.1
+        assert data["velocity"]["y"] == 0.2
+        assert data["velocity"]["z"] == 0.3
+        assert data["armed"] is False
+        assert data["loop_count"] == 0
+        assert "timestamp" in data
+
+    def test_get_state_t265_not_initialized(self, orchestrator):
+        """Test de récupération d'état avec T265 non initialisé"""
+        # Simuler T265 non initialisé
+        orchestrator.t265 = None
+        
+        # Exécuter _get_state
+        result = orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is False
+        assert "T265 non initialisé" in result["message"]
+        assert result["data"] is None
+
+    def test_get_state_t265_no_data(self, orchestrator):
+        """Test de récupération d'état avec T265 sans données"""
+        # Mock d'un état None
+        orchestrator.t265.get_calibrated_state = MagicMock(return_value=None)
+        
+        # Exécuter _get_state
+        result = orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is False
+        assert "État T265 non disponible" in result["message"]
+        assert result["data"] is None
+
+    def test_get_state_error(self, orchestrator):
+        """Test de récupération d'état avec erreur"""
+        # Mock d'une erreur
+        orchestrator.t265.get_calibrated_state = MagicMock(side_effect=Exception("Erreur T265"))
+        
+        # Exécuter _get_state
+        result = orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is False
+        assert "Erreur lors de la récupération de l'état" in result["message"]
+        assert "Erreur T265" in result["error"]
+        assert result["data"] is None
+
+    def test_get_state_orientation_conversion(self, orchestrator):
+        """Test de conversion d'orientation quaternion -> Euler"""
+        # Mock d'un état avec orientation spécifique
+        mock_state = MockDroneState()
+        # Simuler une rotation de 90° autour de l'axe Z (yaw)
+        mock_state.rotation = QuaternionXYZW(0.0, 0.0, 0.707, 0.707)  # 90° yaw
+        orchestrator.t265.get_calibrated_state = MagicMock(return_value=mock_state)
+        
+        # Exécuter _get_state
+        result = orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is True
+        data = result["data"]
+        assert "orientation" in data
+        assert "roll" in data["orientation"]
+        assert "pitch" in data["orientation"]
+        assert "yaw" in data["orientation"]
+        assert "quaternion" in data["orientation"]
+
 
 class TestOrchestratorPerformance:
     """Tests de performance de l'orchestrateur"""

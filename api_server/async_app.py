@@ -11,7 +11,7 @@ import time
 from typing import Dict, Any, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 import sys
 import os
@@ -418,6 +418,63 @@ async def calibrate_t265():
             status_code=500,
             detail=str(e)
         )
+
+@app.get("/api/stream/state")
+async def stream_drone_state():
+    """Stream SSE de l'état du drone en temps réel"""
+    async def generate_state_stream():
+        """Générateur de stream SSE pour l'état du drone"""
+        try:
+            while True:
+                if not orchestrator:
+                    # Envoyer un message d'erreur si pas d'orchestrateur
+                    error_data = {
+                        "success": False,
+                        "message": "Aucun orchestrateur en cours d'exécution",
+                        "data": None,
+                        "timestamp": time.time()
+                    }
+                    yield f"data: {json.dumps(error_data)}\n\n"
+                    await asyncio.sleep(1.0)
+                    continue
+                
+                # Récupérer l'état du drone
+                state_data = orchestrator._get_state()
+                
+                # Ajouter un timestamp pour le stream
+                if state_data["success"] and state_data["data"]:
+                    state_data["data"]["stream_timestamp"] = time.time()
+                
+                # Envoyer les données au format SSE
+                yield f"data: {json.dumps(state_data)}\n\n"
+                
+                # Attendre avant la prochaine mise à jour (10Hz = 100ms)
+                await asyncio.sleep(0.1)
+                
+        except asyncio.CancelledError:
+            # Client déconnecté, arrêter le stream
+            logger.info("Client SSE déconnecté")
+            raise
+        except Exception as e:
+            logger.error(f"Erreur dans le stream SSE: {e}")
+            error_data = {
+                "success": False,
+                "message": f"Erreur du stream: {str(e)}",
+                "data": None,
+                "timestamp": time.time()
+            }
+            yield f"data: {json.dumps(error_data)}\n\n"
+    
+    return StreamingResponse(
+        generate_state_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Cache-Control"
+        }
+    )
 
 @app.get("/api/controller_info")
 async def get_controller_info():

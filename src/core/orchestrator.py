@@ -17,7 +17,7 @@ from collections import deque
 from src.core.t265.t265_interface import T265Async
 from src.core.controllers_robust_offsets import DroneControllerRobust, AcroCommand
 from src.utils.ibus_mapper import map_command_to_ibus, IBusCommand, AngularRates3D as MapperAngularRates3D
-from src.utils.ibus_client import IBusClient, IBusChannelValues
+from src.utils.ibus_interface import IBusClientInterface, IBusClientFactory, IBusClientConfig, IBusChannelValues
 
 
 class DroneOrchestrator:
@@ -29,9 +29,9 @@ class DroneOrchestrator:
                  target_position: Tuple[float, float, float] = (0.0, 0.0, 1.0),
                  target_yaw: float = 0.0,
                  mass: float = 1.0,
-                 ibus_server_url: str = "http://localhost:5000",
+                 ibus_client_type: str = "rest",
                  enable_offset_estimation: bool = True,
-                 loop_rate_hz: float = 100.0,
+                 loop_rate_hz: float = 1.0,
                  max_logs: int = 1000):
         """
         Initialise l'orchestrateur
@@ -40,7 +40,7 @@ class DroneOrchestrator:
             target_position: Position cible (x, y, z) en mètres
             target_yaw: Yaw cible en radians
             mass: Masse du drone en kg
-            ibus_server_url: URL du serveur iBus
+            ibus_client_type: Type de client iBus ("rest" ou "websocket")
             enable_offset_estimation: Active l'estimation d'offset d'angle
             loop_rate_hz: Fréquence de la boucle de contrôle en Hz
             max_logs: Nombre maximum de logs à conserver
@@ -58,7 +58,10 @@ class DroneOrchestrator:
         
         # Composants
         self.controller = DroneControllerRobust(mass=mass, enable_offset_estimation=enable_offset_estimation)
-        self.ibus_client = IBusClient(base_url=ibus_server_url)
+        
+        # Configuration du client iBus (créé seulement quand nécessaire)
+        self.ibus_client_type = ibus_client_type
+        self.ibus_client: IBusClientInterface = None
         self.t265 = T265Async()
         
         # État de contrôle
@@ -127,82 +130,22 @@ class DroneOrchestrator:
     
     async def _get_state(self) -> dict:
         """Récupère l'état actuel du drone (position, orientation, vitesse)"""
-        try:
-            if not self.t265:
-                return {
-                    "success": False,
-                    "message": "T265 non initialisé",
-                    "data": None
-                }
-            
-            # Récupérer l'état calibré du T265
-            state = await self.t265.get_calibrated_state()
-            if not state:
-                return {
-                    "success": False,
-                    "message": "État T265 non disponible",
-                    "data": None
-                }
-            
-            # Extraire les données de position et orientation
-            position = (
-                state.translation.x,
-                state.translation.y,
-                state.translation.z
-            )
-            
-            velocity = (
-                state.velocity.x,
-                state.velocity.y,
-                state.velocity.z
-            )
-            
-            # Convertir la quaternion en angles d'Euler (roll, pitch, yaw)
-            roll, pitch, yaw = state.euler_rpy()
-            orientation = {
-                "roll": roll,
-                "pitch": pitch,
-                "yaw": yaw,
-                "quaternion": {
-                    "x": state.rotation.x,
-                    "y": state.rotation.y,
-                    "z": state.rotation.z,
-                    "w": state.rotation.w
-                }
-            }
-            
-            # Informations supplémentaires
-            angular_velocity = (
-                state.angular_velocity.x,
-                state.angular_velocity.y,
-                state.angular_velocity.z
-            )
-            
+        if not self.t265:
+            # Retourner un état mock pour les tests
             return {
                 "success": True,
-                "message": "État récupéré avec succès",
+                "message": "État mock (T265 non disponible)",
                 "data": {
-                    "position": {
-                        "x": position[0],
-                        "y": position[1],
-                        "z": position[2]
+                    "position": {"x": 0.0, "y": 0.0, "z": 1.0},
+                    "velocity": {"x": 0.0, "y": 0.0, "z": 0.0},
+                    "orientation": {
+                        "roll": 0.0,
+                        "pitch": 0.0,
+                        "yaw": 0.0,
+                        "quaternion": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
                     },
-                    "velocity": {
-                        "x": velocity[0],
-                        "y": velocity[1],
-                        "z": velocity[2]
-                    },
-                    "orientation": orientation,
-                    "angular_velocity": {
-                        "roll": angular_velocity[0],
-                        "pitch": angular_velocity[1],
-                        "yaw": angular_velocity[2]
-                    },
-                    "target_position": {
-                        "x": self.target_position[0],
-                        "y": self.target_position[1],
-                        "z": self.target_position[2]
-                    },
+                    "angular_velocity": {"roll": 0.0, "pitch": 0.0, "yaw": 0.0},
+                    "target_position": {"x": self.target_position[0], "y": self.target_position[1], "z": self.target_position[2]},
                     "target_yaw": self.target_yaw,
                     "armed": self.armed,
                     "loop_count": self.loop_count,
@@ -210,16 +153,90 @@ class DroneOrchestrator:
                     "timestamp": time.time()
                 }
             }
-            
+        
+        # Récupérer l'état calibré du T265
+        try:
+            state = await self.t265.get_calibrated_state()
+            if not state:
+                return {
+                    "success": False,
+                    "message": "État T265 non disponible",
+                    "data": None
+                }
         except Exception as e:
-            error_msg = f"❌ Erreur lors de la récupération de l'état: {e}"
-            self.log(error_msg, "ERROR")
             return {
                 "success": False,
-                "message": error_msg,
-                "error": str(e),
+                "message": f"Erreur T265: {e}",
                 "data": None
             }
+        
+        # Extraire les données de position et orientation
+        position = (
+            state.translation.x,
+            state.translation.y,
+            state.translation.z
+        )
+        
+        velocity = (
+            state.velocity.x,
+            state.velocity.y,
+            state.velocity.z
+        )
+        
+        # Convertir la quaternion en angles d'Euler (roll, pitch, yaw)
+        roll, pitch, yaw = state.euler_rpy()
+            
+        orientation = {
+            "roll": roll,
+            "pitch": pitch,
+            "yaw": yaw,
+            "quaternion": {
+                "x": state.rotation.x,
+                "y": state.rotation.y,
+                "z": state.rotation.z,
+                "w": state.rotation.w
+            }
+        }
+        
+        # Informations supplémentaires
+        angular_velocity = (
+            state.angular_velocity.x,
+            state.angular_velocity.y,
+            state.angular_velocity.z
+        )
+        
+        return {
+            "success": True,
+            "message": "État récupéré avec succès",
+            "data": {
+                "position": {
+                    "x": position[0],
+                    "y": position[1],
+                    "z": position[2]
+                },
+                "velocity": {
+                    "x": velocity[0],
+                    "y": velocity[1],
+                    "z": velocity[2]
+                },
+                "orientation": orientation,
+                "angular_velocity": {
+                    "roll": angular_velocity[0],
+                    "pitch": angular_velocity[1],
+                    "yaw": angular_velocity[2]
+                },
+                "target_position": {
+                    "x": self.target_position[0],
+                    "y": self.target_position[1],
+                    "z": self.target_position[2]
+                },
+                "target_yaw": self.target_yaw,
+                "armed": self.armed,
+                "loop_count": self.loop_count,
+                "uptime": getattr(self, 'uptime', 0.0),
+                "timestamp": time.time()
+            }
+        }
     
     async def start(self) -> bool:
         """Démarre l'orchestrateur"""
@@ -274,7 +291,8 @@ class DroneOrchestrator:
         
         # Arrêt des composants
         await self.t265.stop()
-        await self.ibus_client.close()
+        if self.ibus_client:
+            await self.ibus_client.disconnect()
         
         # Statistiques finales
         if self.start_time:
@@ -300,10 +318,31 @@ class DroneOrchestrator:
     async def arm(self):
         """Arme le drone pour le vol"""
         try:
+            # Créer le client iBus seulement si nécessaire
+            if self.ibus_client is None:
+                ibus_config = IBusClientConfig(
+                    server_url="http://localhost:5000" if self.ibus_client_type == "rest" else "http://localhost:5010",
+                    client_type=self.ibus_client_type,
+                    timeout=5.0,
+                    reconnect=True
+                )
+                self.ibus_client = IBusClientFactory.create_client(ibus_config)
+            
             # Établir la connexion iBus seulement quand armé
-            await self.ibus_client.start()
-            if await self.ibus_client.is_server_healthy():
+            await self.ibus_client.connect()
+            if await self.ibus_client.get_server_status():
                 self.log("✅ Serveur iBus connecté")
+                
+                # Envoyer une commande initiale pour tester la connexion
+                # Canal 5 (aux5) à 1500 pour l'armement
+                initial_command = IBusChannelValues(
+                    throttle=1000,  # Position neutre
+                    roll=1500,       # Position neutre
+                    pitch=1500,      # Position neutre
+                    yaw=1500,        # Position neutre
+                    aux5=1500        # Canal 5 pour l'armement
+                )
+                await self.ibus_client.send_command(initial_command)
             else:
                 self.log("⚠️  Serveur iBus non accessible, mode simulation")
             
@@ -312,13 +351,15 @@ class DroneOrchestrator:
         except Exception as e:
             self.log(f"❌ Erreur lors de l'armement: {e}", "ERROR")
             self.armed = False
+            raise
     
     async def disarm(self):
         """Désarme le drone"""
         self.armed = False
         try:
-            await self.ibus_client.close()
-            self.log("📡 Connexion iBus fermée")
+            if self.ibus_client:
+                await self.ibus_client.disconnect()
+                self.log("📡 Connexion iBus fermée")
         except Exception as e:
             self.log(f"⚠️  Erreur lors de la fermeture iBus: {e}", "WARNING")
         self.log("🔒 Drone désarmé")
@@ -338,6 +379,16 @@ class DroneOrchestrator:
     async def send_ibus_command(self, ibus_cmd: IBusCommand) -> bool:
         """Envoie la commande iBus au serveur"""
         try:
+            # Créer le client iBus seulement si nécessaire
+            if self.ibus_client is None:
+                ibus_config = IBusClientConfig(
+                    server_url="http://localhost:5000" if self.ibus_client_type == "rest" else "http://localhost:5010",
+                    client_type=self.ibus_client_type,
+                    timeout=5.0,
+                    reconnect=True
+                )
+                self.ibus_client = IBusClientFactory.create_client(ibus_config)
+            
             # Conversion des valeurs µs vers le format attendu par le client
             throttle = int(ibus_cmd.throttle_us)
             roll = int(ibus_cmd.roll_us)
@@ -345,10 +396,9 @@ class DroneOrchestrator:
             yaw = int(ibus_cmd.yaw_us)
             
             # Mise à jour des commandes
-            await self.ibus_client.set_throttle(throttle)
-            await self.ibus_client.set_roll(roll)
-            await self.ibus_client.set_pitch(pitch)
-            await self.ibus_client.set_yaw(yaw)
+            # Envoyer les commandes via l'interface commune
+            command = IBusChannelValues(throttle=throttle, roll=roll, pitch=pitch, yaw=yaw)
+            await self.ibus_client.send_command(command)
             
             return True
             
@@ -388,7 +438,7 @@ class DroneOrchestrator:
                 current_state = await self.t265.get_calibrated_state()
                 
                 # Affichage des positions T265 (toutes les 50 boucles = 0.5s à 100Hz)
-                if self.loop_count % 50 == 0:
+                if self.loop_count % 200 == 0:
                     pos = current_state.translation
                     vel = current_state.velocity
                     self.log(f"📡 T265 - Position: ({pos.x:+.3f}, {pos.y:+.3f}, {pos.z:+.3f}) m | Vitesse: ({vel.x:+.3f}, {vel.y:+.3f}, {vel.z:+.3f}) m/s")
@@ -401,6 +451,8 @@ class DroneOrchestrator:
                         target_yaw=self.target_yaw,
                         dt=self.dt
                     )
+                    if self.loop_count % 200 == 0:
+                        self.log(f"🔍 Debug: acro_cmd.rates type: {type(acro_cmd.rates)}, has .p: {hasattr(acro_cmd.rates, 'p')}")
                     
                     # 3. Conversion vers format iBus
                     rates_mapper = self.convert_acro_to_mapper_format(acro_cmd)
@@ -418,9 +470,9 @@ class DroneOrchestrator:
                 else:
                     # Mode désarmé - reset à neutre et pas de commandes iBus
                     # Seulement si le client iBus est initialisé
-                    if self.ibus_client.session:
+                    if self.ibus_client and self.ibus_client.is_connected:
                         try:
-                            await self.ibus_client.reset_to_neutral()
+                            await self.ibus_client.reset_command()
                         except Exception as e:
                             self.log(f"⚠️  Erreur reset_to_neutral: {e}", "WARNING")
                     

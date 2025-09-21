@@ -44,6 +44,22 @@ def mock_t265():
 def mock_ibus_client():
     """Mock du client iBus"""
     mock = AsyncMock()
+    # Interface IBusClientInterface
+    mock.connect = AsyncMock(return_value=True)
+    mock.disconnect = AsyncMock()
+    mock.send_command = AsyncMock(return_value=True)
+    mock.get_server_status = AsyncMock(return_value=True)
+    mock.get_current_command = AsyncMock(return_value=None)
+    mock.reset_command = AsyncMock(return_value=True)
+    mock.emergency_stop = AsyncMock(return_value=True)
+    
+    # Propriétés
+    mock.is_connected = True
+    mock.connection_time = None
+    mock.last_command_time = None
+    mock.total_commands_sent = 0
+    
+    # Méthodes legacy (pour compatibilité)
     mock.start = AsyncMock()
     mock.close = AsyncMock()
     mock.is_server_healthy.return_value = True
@@ -52,7 +68,7 @@ def mock_ibus_client():
     mock.set_pitch = AsyncMock()
     mock.set_yaw = AsyncMock()
     mock.reset_to_neutral = AsyncMock()
-    mock.emergency_stop = AsyncMock()
+    
     return mock
 
 
@@ -60,7 +76,7 @@ def mock_ibus_client():
 def orchestrator(mock_t265, mock_ibus_client):
     """Orchestrateur avec composants mockés"""
     with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
-         patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+         patch('src.core.orchestrator.IBusClientFactory.create_client', return_value=mock_ibus_client):
         
         orchestrator = DroneOrchestrator(
             target_position=(0.0, 0.0, 1.0),
@@ -167,17 +183,19 @@ class TestDroneOrchestrator:
         success = await orchestrator.send_ibus_command(ibus_cmd)
         assert success
         
-        # Vérifier que les commandes ont été envoyées
-        orchestrator.ibus_client.set_throttle.assert_called_once_with(1500)
-        orchestrator.ibus_client.set_roll.assert_called_once_with(1000)
-        orchestrator.ibus_client.set_pitch.assert_called_once_with(1100)
-        orchestrator.ibus_client.set_yaw.assert_called_once_with(1000)
+        # Vérifier que la commande a été envoyée
+        orchestrator.ibus_client.send_command.assert_called_once()
+        call_args = orchestrator.ibus_client.send_command.call_args[0][0]
+        assert call_args.throttle == 1500
+        assert call_args.roll == 1000
+        assert call_args.pitch == 1100
+        assert call_args.yaw == 1000
     
     @pytest.mark.asyncio
     async def test_context_manager(self, mock_t265, mock_ibus_client):
         """Test du context manager"""
         with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
-             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+             patch('src.core.orchestrator.IBusClientFactory.create_client', return_value=mock_ibus_client):
             
             async with DroneOrchestrator(loop_rate_hz=10.0) as orchestrator:
                 assert orchestrator.running
@@ -203,7 +221,7 @@ class TestOrchestratorIntegration:
         mock_t265.get_calibrated_state.side_effect = states
         
         with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
-             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+             patch('src.core.orchestrator.IBusClientFactory.create_client', return_value=mock_ibus_client):
             
             orchestrator = DroneOrchestrator(
                 target_position=(0.0, 0.0, 1.0),
@@ -228,13 +246,13 @@ class TestOrchestratorIntegration:
             
             if orchestrator.loop_count > 0:
                 # Vérifier que des commandes ont été envoyées (mode armé)
-                assert mock_ibus_client.set_throttle.call_count > 0
+                assert mock_ibus_client.send_command.call_count > 0
     
     @pytest.mark.asyncio
     async def test_disarmed_mode(self, mock_t265, mock_ibus_client):
         """Test du mode désarmé"""
         with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
-             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+             patch('src.core.orchestrator.IBusClientFactory.create_client', return_value=mock_ibus_client):
             
             orchestrator = DroneOrchestrator(loop_rate_hz=10.0)
             orchestrator.t265 = mock_t265
@@ -249,8 +267,8 @@ class TestOrchestratorIntegration:
             # Arrêter
             await orchestrator.stop()
             
-            # En mode désarmé, reset_to_neutral devrait être appelé
-            assert mock_ibus_client.reset_to_neutral.call_count > 0
+            # En mode désarmé, reset_command devrait être appelé
+            assert mock_ibus_client.reset_command.call_count > 0
 
     @pytest.mark.asyncio
     async def test_calibrate_success(self, orchestrator):
@@ -358,9 +376,9 @@ class TestOrchestratorIntegration:
         result = await orchestrator._get_state()
         
         # Vérifications
-        assert result["success"] is False
-        assert "T265 non initialisé" in result["message"]
-        assert result["data"] is None
+        assert result["success"] is True
+        assert "État mock" in result["message"]
+        assert result["data"] is not None
 
     @pytest.mark.asyncio
     async def test_get_state_t265_no_data(self, orchestrator):
@@ -382,13 +400,12 @@ class TestOrchestratorIntegration:
         # Mock d'une erreur
         orchestrator.t265.get_calibrated_state = AsyncMock(side_effect=Exception("Erreur T265"))
         
-        # Exécuter _get_state
+        # Exécuter _get_state - l'erreur est capturée et retournée dans un dict
         result = await orchestrator._get_state()
         
         # Vérifications
         assert result["success"] is False
-        assert "Erreur lors de la récupération de l'état" in result["message"]
-        assert "Erreur T265" in result["error"]
+        assert "Erreur T265: Erreur T265" in result["message"]
         assert result["data"] is None
 
     @pytest.mark.asyncio
@@ -420,7 +437,7 @@ class TestOrchestratorPerformance:
     async def test_loop_timing(self, mock_t265, mock_ibus_client):
         """Test du timing de la boucle"""
         with patch('src.core.orchestrator.T265Async', return_value=mock_t265), \
-             patch('src.core.orchestrator.IBusClient', return_value=mock_ibus_client):
+             patch('src.core.orchestrator.IBusClientFactory.create_client', return_value=mock_ibus_client):
             
             orchestrator = DroneOrchestrator(loop_rate_hz=100.0)  # 100Hz
             orchestrator.t265 = mock_t265

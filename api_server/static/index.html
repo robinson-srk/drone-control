@@ -768,6 +768,8 @@
                 if (response.ok) {
                     log('Drone armé', 'SUCCESS');
                     showAlert('Drone armé', 'success');
+                    // Mise à jour immédiate de l'état des boutons
+                    updateStatus();
                 } else {
                     const data = await response.json();
                     throw new Error(data.error || 'Erreur inconnue');
@@ -788,6 +790,8 @@
                 if (response.ok) {
                     log('Drone désarmé', 'SUCCESS');
                     showAlert('Drone désarmé', 'success');
+                    // Mise à jour immédiate de l'état des boutons
+                    updateStatus();
                 } else {
                     const data = await response.json();
                     throw new Error(data.error || 'Erreur inconnue');

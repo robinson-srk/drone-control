@@ -10,7 +10,6 @@ import pytest
 import time
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
-from dataclasses import asdict
 
 # Imports pour les tests
 import sys
@@ -80,12 +79,13 @@ class TestWebSocketIBusClient:
             
             # Simuler une connexion réussie
             client.connection_status.connected = True
+            client._is_connected = True  # Mettre à jour la propriété héritée
             client.connection_status.connection_time = time.time()
             
             result = await client.connect()
             
             assert result is True
-            assert client.is_connected() is True
+            assert client.is_connected is True
             mock_connect.assert_called_once_with("http://localhost:5010")
     
     @pytest.mark.asyncio
@@ -97,12 +97,13 @@ class TestWebSocketIBusClient:
             result = await client.connect()
             
             assert result is False
-            assert client.is_connected() is False
+            assert client.is_connected is False
     
     @pytest.mark.asyncio
     async def test_disconnect(self, client):
         """Test la déconnexion"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'disconnect', new_callable=AsyncMock) as mock_disconnect:
             await client.disconnect()
@@ -113,6 +114,8 @@ class TestWebSocketIBusClient:
     async def test_send_command_success(self, client):
         """Test l'envoi d'une commande réussie"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         command = IBusChannelValues(throttle=1500, roll=1200, pitch=1300, yaw=1100)
         
@@ -120,7 +123,7 @@ class TestWebSocketIBusClient:
             result = await client.send_command(command)
             
             assert result is True
-            mock_emit.assert_called_once_with('update_command', asdict(command))
+            mock_emit.assert_called_once_with('update_command', command.dict())
     
     @pytest.mark.asyncio
     async def test_send_command_not_connected(self, client):
@@ -137,6 +140,7 @@ class TestWebSocketIBusClient:
     async def test_send_command_error(self, client):
         """Test l'envoi d'une commande avec erreur"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         command = IBusChannelValues(throttle=1500)
         
@@ -151,30 +155,35 @@ class TestWebSocketIBusClient:
     async def test_send_throttle(self, client):
         """Test l'envoi d'une commande de throttle"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             result = await client.send_throttle(1500)
             
             assert result is True
-            expected_command = asdict(IBusChannelValues(throttle=1500))
+            expected_command = IBusChannelValues(throttle=1500).dict()
             mock_emit.assert_called_once_with('update_command', expected_command)
     
     @pytest.mark.asyncio
     async def test_send_roll_pitch_yaw(self, client):
         """Test l'envoi de commandes d'attitude"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             result = await client.send_roll_pitch_yaw(1200, 1300, 1100)
             
             assert result is True
-            expected_command = asdict(IBusChannelValues(roll=1200, pitch=1300, yaw=1100))
+            expected_command = IBusChannelValues(roll=1200, pitch=1300, yaw=1100).dict()
             mock_emit.assert_called_once_with('update_command', expected_command)
     
     @pytest.mark.asyncio
     async def test_reset_command_success(self, client):
         """Test la réinitialisation réussie"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             result = await client.reset_command()
@@ -195,6 +204,7 @@ class TestWebSocketIBusClient:
     async def test_emergency_stop_success(self, client):
         """Test l'arrêt d'urgence réussi"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             result = await client.emergency_stop()
@@ -206,11 +216,12 @@ class TestWebSocketIBusClient:
     async def test_get_status_success(self, client):
         """Test la demande de statut réussie"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
-            result = await client.get_status()
+            result = await client.get_server_status()
             
-            assert result is True
+            assert result is not None
             mock_emit.assert_called_once_with('get_status')
     
     @pytest.mark.asyncio
@@ -220,6 +231,7 @@ class TestWebSocketIBusClient:
         async def delayed_connection():
             await asyncio.sleep(0.1)
             client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         # Démarrer la connexion en arrière-plan
         asyncio.create_task(delayed_connection())
@@ -360,6 +372,7 @@ class TestWebSocketIBusClientIntegration:
                 with patch.object(client.sio, 'disconnect', new_callable=AsyncMock) as mock_disconnect:
                     # Simuler une connexion réussie
                     client.connection_status.connected = True
+                    client._is_connected = True  # Mettre à jour la propriété héritée
                     
                     # Connexion
                     result = await client.connect()
@@ -420,6 +433,7 @@ class TestWebSocketIBusClientPerformance:
         """Test les performances avec plusieurs commandes"""
         client = WebSocketIBusClient(reconnect=False)
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             start_time = time.time()
@@ -442,6 +456,7 @@ class TestWebSocketIBusClientPerformance:
         """Test les commandes concurrentes"""
         client = WebSocketIBusClient(reconnect=False)
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
             # Créer plusieurs tâches concurrentes

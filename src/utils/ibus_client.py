@@ -1,97 +1,29 @@
 """
 Client Python asynchrone pour l'API iBus Server
 Basé sur la spécification OpenAPI pour contrôler un drone via iBus
+Refactorisé pour utiliser l'interface commune IBusClientInterface
 """
 
 import aiohttp
 import asyncio
 import time
 from typing import Dict, Any, Optional, List
-from dataclasses import dataclass
 import logging
 
-
-@dataclass
-class IBusChannelValues:
-    """Valeurs des canaux iBus (0-2000, 1000 = neutre)"""
-    throttle: int = 1000
-    roll: int = 1000
-    pitch: int = 1000
-    yaw: int = 1000
-    aux1: int = 1000
-    aux2: int = 1000
-    aux3: int = 1000
-    aux4: int = 1000
-    aux5: int = 1000
-    aux6: int = 1000
-    aux7: int = 1000
-    aux8: int = 1000
-    aux9: int = 1000
-    aux10: int = 1000
-    
-    def to_dict(self) -> Dict[str, int]:
-        """Convertit en dictionnaire pour l'API"""
-        return {
-            'throttle': self.throttle,
-            'roll': self.roll,
-            'pitch': self.pitch,
-            'yaw': self.yaw,
-            'aux1': self.aux1,
-            'aux2': self.aux2,
-            'aux3': self.aux3,
-            'aux4': self.aux4,
-            'aux5': self.aux5,
-            'aux6': self.aux6,
-            'aux7': self.aux7,
-            'aux8': self.aux8,
-            'aux9': self.aux9,
-            'aux10': self.aux10
-        }
-    
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> 'IBusChannelValues':
-        """Crée depuis un dictionnaire de l'API"""
-        return cls(
-            throttle=data.get('throttle', 1000),
-            roll=data.get('roll', 1000),
-            pitch=data.get('pitch', 1000),
-            yaw=data.get('yaw', 1000),
-            aux1=data.get('aux1', 1000),
-            aux2=data.get('aux2', 1000),
-            aux3=data.get('aux3', 1000),
-            aux4=data.get('aux4', 1000),
-            aux5=data.get('aux5', 1000),
-            aux6=data.get('aux6', 1000),
-            aux7=data.get('aux7', 1000),
-            aux8=data.get('aux8', 1000),
-            aux9=data.get('aux9', 1000),
-            aux10=data.get('aux10', 1000)
-        )
+from .ibus_interface import (
+    IBusClientInterface, 
+    IBusChannelValues, 
+    IBusServerStatus, 
+    IBusChannelInfo,
+    IBusClientConfig
+)
 
 
-@dataclass
-class IBusServerStatus:
-    """Statut du serveur iBus"""
-    is_running: bool
-    ibus_active: bool
-    last_command_time: Optional[float]
-    uptime: float
-    total_commands_sent: int
-    timestamp: float
-
-
-@dataclass
-class IBusChannelInfo:
-    """Information sur un canal iBus"""
-    name: str
-    value: int
-    description: str
-
-
-class IBusClient:
+class IBusClient(IBusClientInterface):
     """
-    Client asynchrone pour l'API iBus Server
+    Client asynchrone pour l'API iBus Server (REST)
     
+    Implémentation REST de l'interface IBusClientInterface.
     Permet de contrôler un drone via les endpoints REST :
     - GET /api/v1/control/status : Statut du serveur
     - GET/POST /api/v1/control/command : Commandes de contrôle
@@ -102,12 +34,22 @@ class IBusClient:
     
     def __init__(self, base_url: str = "http://localhost:5000", timeout: float = 5.0):
         """
-        Initialise le client iBus asynchrone
+        Initialise le client iBus REST
         
         Args:
             base_url: URL de base du serveur iBus
             timeout: Timeout des requêtes en secondes
         """
+        # Créer la configuration
+        config = IBusClientConfig(
+            server_url=base_url,
+            timeout=timeout,
+            client_type="rest"
+        )
+        
+        # Initialiser l'interface commune
+        super().__init__(config)
+        
         self.base_url = base_url.rstrip('/')
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.session: Optional[aiohttp.ClientSession] = None
@@ -116,7 +58,7 @@ class IBusClient:
         logging.basicConfig(level=logging.INFO)
         self.logger = logging.getLogger(__name__)
         
-        self.logger.info(f"Client iBus initialisé pour {self.base_url}")
+        self.logger.info(f"Client iBus REST initialisé pour {self.base_url}")
     
     async def _make_request(self, method: str, endpoint: str, **kwargs) -> aiohttp.ClientResponse:
         """
@@ -189,26 +131,33 @@ class IBusClient:
         
         return IBusChannelValues.from_dict(data)
     
-    async def update_control_command(self, channels: IBusChannelValues) -> Dict[str, Any]:
+    async def send_command(self, command: IBusChannelValues) -> bool:
         """
-        Met à jour la commande de contrôle
+        Envoie une commande de contrôle
         
         Args:
-            channels: Nouvelles valeurs des canaux
+            command: Valeurs des canaux iBus
             
         Returns:
-            Réponse de l'API
-            
-        Raises:
-            aiohttp.ClientError: En cas d'erreur de requête
+            True si la commande est envoyée avec succès, False sinon
         """
-        response = await self._make_request(
-            'POST', 
-            '/api/v1/control/command',
-            json=channels.to_dict()
-        )
-        
-        return await response.json()
+        try:
+            # Valider la commande
+            self.validate_command(command)
+            
+            response = await self._make_request(
+                'POST', 
+                '/api/v1/control/command',
+                json=command.to_dict()
+            )
+            
+            self._update_command_sent()
+            self.logger.debug(f"Commande envoyée: {command.to_dict()}")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Erreur lors de l'envoi de commande: {e}")
+            return False
     
     async def get_channels_status(self) -> List[IBusChannelInfo]:
         """
@@ -233,31 +182,39 @@ class IBusClient:
         
         return channels
     
-    async def reset_to_neutral(self) -> Dict[str, Any]:
+    async def reset_command(self) -> bool:
         """
         Remet tous les canaux à la position neutre
         
         Returns:
-            Réponse de l'API
-            
-        Raises:
-            aiohttp.ClientError: En cas d'erreur de requête
+            True si la commande est envoyée avec succès, False sinon
         """
-        response = await self._make_request('POST', '/api/v1/control/reset')
-        return await response.json()
+        try:
+            response = await self._make_request('POST', '/api/v1/control/reset')
+            self._update_command_sent()
+            self.logger.info("Commande de reset envoyée")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Erreur lors du reset: {e}")
+            return False
     
-    async def emergency_stop(self) -> Dict[str, Any]:
+    async def emergency_stop(self) -> bool:
         """
         Arrêt d'urgence (throttle à 0)
         
         Returns:
-            Réponse de l'API
-            
-        Raises:
-            aiohttp.ClientError: En cas d'erreur de requête
+            True si la commande est envoyée avec succès, False sinon
         """
-        response = await self._make_request('POST', '/api/v1/control/emergency')
-        return await response.json()
+        try:
+            response = await self._make_request('POST', '/api/v1/control/emergency')
+            self._update_command_sent()
+            self.logger.warning("Arrêt d'urgence envoyé")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Erreur lors de l'arrêt d'urgence: {e}")
+            return False
     
     async def set_throttle(self, value: int) -> Dict[str, Any]:
         """
@@ -349,27 +306,44 @@ class IBusClient:
         except:
             return False
     
-    async def start(self):
-        """Démarre la session HTTP asynchrone"""
-        if self.session is None:
-            self.session = aiohttp.ClientSession(timeout=self.timeout)
-            self.logger.info("Session iBus démarrée")
+    async def connect(self) -> bool:
+        """
+        Se connecte au serveur iBus (démarre la session HTTP)
+        
+        Returns:
+            True si la connexion réussit, False sinon
+        """
+        try:
+            if not self.session:
+                self.session = aiohttp.ClientSession(timeout=self.timeout)
+            
+            # Test de connexion en récupérant le statut
+            await self.get_server_status()
+            self._update_connection_status(True)
+            self.logger.info("Connecté au serveur iBus REST")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Erreur de connexion: {e}")
+            self._update_connection_status(False)
+            return False
     
-    async def close(self):
-        """Ferme la session HTTP asynchrone"""
+    async def disconnect(self) -> None:
+        """Se déconnecte du serveur iBus (ferme la session HTTP)"""
         if self.session:
             await self.session.close()
             self.session = None
-            self.logger.info("Session iBus fermée")
+        self._update_connection_status(False)
+        self.logger.info("Déconnecté du serveur iBus REST")
     
     async def __aenter__(self):
         """Context manager entry"""
-        await self.start()
+        await self.connect()
         return self
-    
+
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """Context manager exit"""
-        await self.close()
+        await self.disconnect()
 
 
 # Fonctions utilitaires pour la conversion

@@ -73,11 +73,15 @@ class StartRequest(BaseModel):
     loop_rate_hz: float = 100.0
     enable_offset_estimation: bool = True
     ibus_server_url: str = "http://localhost:5000"
+    ibus_client_type: str = "websocket"  # WebSocket par défaut
 
 class PositionRequest(BaseModel):
     x: float
     y: float
     z: float
+
+class IBusClientTypeRequest(BaseModel):
+    ibus_client_type: str  # "rest" ou "websocket"
 
 class YawRequest(BaseModel):
     yaw: float
@@ -92,7 +96,8 @@ DEFAULT_CONFIG = {
     "mass": 1.0,
     "loop_rate_hz": 100.0,
     "enable_offset_estimation": True,
-    "ibus_server_url": "http://localhost:5000"
+    "ibus_server_url": "http://localhost:5000",
+    "ibus_client_type": "websocket"  # WebSocket par défaut
 }
 
 # État global de l'API
@@ -102,7 +107,10 @@ api_state = {
     "target_position": DEFAULT_CONFIG["target_position"],
     "target_yaw": DEFAULT_CONFIG["target_yaw"],
     "loop_count": 0,
-    "uptime": 0.0
+    "uptime": 0.0,
+    "ibus_client_type": DEFAULT_CONFIG["ibus_client_type"],
+    "ibus_server_url": DEFAULT_CONFIG["ibus_server_url"],
+    "ibus_connected": False
 }
 
 def get_orchestrator() -> Optional[DroneOrchestrator]:
@@ -120,15 +128,43 @@ def update_api_state():
             "target_position": orchestrator.target_position.tolist(),
             "target_yaw": orchestrator.target_yaw,
             "loop_count": orchestrator.loop_count,
-            "uptime": orchestrator.start_time and (time.time() - orchestrator.start_time) or 0.0
+            "uptime": orchestrator.start_time and (time.time() - orchestrator.start_time) or 0.0,
+            "ibus_client_type": orchestrator.ibus_client_type,
+            "ibus_server_url": "http://localhost:5000" if orchestrator.ibus_client_type == "rest" else "http://localhost:5010",
+            "ibus_connected": orchestrator.ibus_client.is_connected if orchestrator.ibus_client else False
         })
     else:
         api_state.update({
             "status": "stopped",
             "armed": False,
             "loop_count": 0,
-            "uptime": 0.0
+            "uptime": 0.0,
+            "ibus_client_type": DEFAULT_CONFIG.get("ibus_client_type", "websocket"),
+            "ibus_server_url": DEFAULT_CONFIG.get("ibus_server_url", "http://localhost:5000"),
+            "ibus_connected": False
         })
+
+@app.get("/api/ibus_client_types")
+async def get_ibus_client_types():
+    """Récupère la liste des types de clients iBus disponibles"""
+    return {
+        "success": True,
+        "available_types": [
+            {
+                "type": "rest",
+                "name": "REST Client",
+                "description": "Client HTTP REST (port 5000)",
+                "features": ["Simple", "HTTP", "Polling"]
+            },
+            {
+                "type": "websocket",
+                "name": "WebSocket Client", 
+                "description": "Client WebSocket Socket.IO (port 5010)",
+                "features": ["Temps réel", "Socket.IO", "Reconnexion automatique"]
+            }
+        ],
+        "default_type": "websocket"
+    }
 
 @app.get("/api/health")
 async def health_check():
@@ -165,14 +201,14 @@ async def start_orchestrator(request: StartRequest):
                 detail="Orchestrateur déjà en cours d'exécution"
             )
         
-        # Créer l'orchestrateur
+        # Créer l'orchestrateur avec le type de client iBus spécifié
         orchestrator = DroneOrchestrator(
             target_position=tuple(request.target_position),
             target_yaw=request.target_yaw,
             mass=request.mass,
-            loop_rate_hz=request.loop_rate_hz,
+            loop_rate_hz=1,
             enable_offset_estimation=request.enable_offset_estimation,
-            ibus_server_url=request.ibus_server_url
+            ibus_client_type=request.ibus_client_type
         )
         
         # Démarrer l'orchestrateur (maintenant directement asynchrone !)
@@ -249,31 +285,22 @@ async def stop_orchestrator():
 @app.post("/api/arm")
 async def arm_drone():
     """Arme le drone"""
-    try:
-        if not orchestrator:
-            raise HTTPException(
-                status_code=400,
-                detail="Aucun orchestrateur en cours d'exécution"
-            )
-        
-        await orchestrator.arm()
-        
-        # Mettre à jour l'état de l'API
-        update_api_state()
-        
-        return {
-            "success": True,
-            "message": "Drone armé"
-        }
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Erreur lors de l'armement: {e}")
+    if not orchestrator:
         raise HTTPException(
-            status_code=500,
-            detail=str(e)
+            status_code=400,
+            detail="Aucun orchestrateur en cours d'exécution"
         )
+    
+    await orchestrator.arm()
+    
+    # Mettre à jour l'état de l'API
+    update_api_state()
+    
+    return {
+        "success": True,
+        "message": "Drone armé"
+    }
+        
 
 @app.post("/api/disarm")
 async def disarm_drone():
@@ -328,6 +355,44 @@ async def set_target_position(request: PositionRequest):
         raise
     except Exception as e:
         logger.error(f"Erreur lors du changement de position: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
+@app.post("/api/set_ibus_client_type")
+async def set_ibus_client_type(request: IBusClientTypeRequest):
+    """Change le type de client iBus (rest ou websocket)"""
+    try:
+        if not orchestrator:
+            raise HTTPException(
+                status_code=400,
+                detail="Aucun orchestrateur en cours d'exécution"
+            )
+        
+        # Valider le type de client
+        if request.ibus_client_type not in ["rest", "websocket"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Type de client iBus invalide. Utilisez 'rest' ou 'websocket'"
+            )
+        
+        # Changer le type de client iBus
+        orchestrator.set_ibus_client_type(request.ibus_client_type)
+        
+        # Mettre à jour l'état de l'API
+        update_api_state()
+        
+        return {
+            "success": True,
+            "message": f"Type de client iBus changé vers: {request.ibus_client_type}",
+            "ibus_client_type": request.ibus_client_type
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erreur lors du changement de type de client iBus: {e}")
         raise HTTPException(
             status_code=500,
             detail=str(e)
@@ -476,6 +541,40 @@ async def stream_drone_state():
         }
     )
 
+@app.get("/api/ibus_client_info")
+async def get_ibus_client_info():
+    """Récupère les informations du client iBus actuel"""
+    try:
+        if not orchestrator:
+            raise HTTPException(
+                status_code=400,
+                detail="Aucun orchestrateur en cours d'exécution"
+            )
+        
+        # Récupérer les informations du client iBus
+        client_info = {
+            "client_type": orchestrator.ibus_client.config.client_type,
+            "server_url": orchestrator.ibus_client.config.server_url,
+            "is_connected": orchestrator.ibus_client.is_connected,
+            "connection_time": orchestrator.ibus_client.connection_time,
+            "last_command_time": orchestrator.ibus_client.last_command_time,
+            "total_commands_sent": orchestrator.ibus_client.total_commands_sent
+        }
+        
+        return {
+            "success": True,
+            "ibus_client_info": client_info
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erreur lors de la récupération des infos client iBus: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
+
 @app.get("/api/controller_info")
 async def get_controller_info():
     """Récupère les informations du contrôleur"""
@@ -510,6 +609,7 @@ if __name__ == "__main__":
     print("   Port: 5001")
     print("   Framework: FastAPI")
     print("   Mode: Asynchrone")
+    print("   Client iBus par défaut: WebSocket (port 5010)")
     print()
     
     uvicorn.run(

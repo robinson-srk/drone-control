@@ -1,7 +1,7 @@
 """
-Client WebSocket iBus utilisant Socket.IO pour une communication temps réel plus fiable.
+Client WebSocket iBus utilisant WebSocket natif pour une communication temps réel plus fiable.
 
-Ce client utilise WebSocket avec Socket.IO pour communiquer avec le serveur iBus,
+Ce client utilise WebSocket natif pour communiquer avec le serveur iBus,
 offrant une meilleure fiabilité et des performances temps réel par rapport
 aux requêtes HTTP traditionnelles.
 """
@@ -15,11 +15,11 @@ from typing import Dict, Any, Optional, Callable, List
 from datetime import datetime
 
 try:
-    import socketio
+    import websockets
 except ImportError:
     raise ImportError(
-        "python-socketio est requis pour le client WebSocket iBus. "
-        "Installez-le avec: pip install python-socketio"
+        "websockets est requis pour le client WebSocket iBus. "
+        "Installez-le avec: pip install websockets"
     )
 
 from .ibus_interface import (
@@ -43,7 +43,7 @@ class WebSocketConnectionStatus:
 
 class WebSocketIBusClient(IBusClientInterface):
     """
-    Client WebSocket asynchrone pour l'API iBus Server utilisant Socket.IO
+    Client WebSocket asynchrone pour l'API iBus Server utilisant WebSocket natif
     
     Implémentation WebSocket de l'interface IBusClientInterface.
     Offre une communication temps réel plus fiable que les requêtes HTTP
@@ -68,9 +68,12 @@ class WebSocketIBusClient(IBusClientInterface):
             max_reconnect_attempts: Nombre maximum de tentatives de reconnexion
             reconnect_delay: Délai entre les tentatives de reconnexion
         """
+        # Convertir http:// en ws:// pour WebSocket natif
+        ws_url = server_url.replace("http://", "ws://").replace("https://", "wss://")
+        
         # Créer la configuration
         config = IBusClientConfig(
-            server_url=server_url,
+            server_url=ws_url,
             timeout=timeout,
             reconnect=reconnect,
             max_reconnect_attempts=max_reconnect_attempts,
@@ -81,18 +84,14 @@ class WebSocketIBusClient(IBusClientInterface):
         # Initialiser l'interface commune
         super().__init__(config)
         
-        self.server_url = server_url.rstrip('/')
+        self.server_url = ws_url.rstrip('/')
         self.timeout = timeout
         self.reconnect = reconnect
         self.max_reconnect_attempts = max_reconnect_attempts
         self.reconnect_delay = reconnect_delay
         
-        # Configuration Socket.IO
-        self.sio = socketio.AsyncClient(
-            reconnection=reconnect,
-            reconnection_attempts=max_reconnect_attempts,
-            reconnection_delay=reconnect_delay
-        )
+        # WebSocket natif
+        self.websocket = None
         
         # État de connexion spécifique au WebSocket
         self.connection_status = WebSocketConnectionStatus(
@@ -112,104 +111,66 @@ class WebSocketIBusClient(IBusClientInterface):
         
         self.logger.info(f"Client WebSocket iBus initialisé pour {self.server_url}")
         
-        # Configuration des événements Socket.IO
-        self._setup_socketio_events()
+        # Tâche de réception des messages
+        self._receive_task = None
     
-    def _setup_socketio_events(self):
-        """Configure les événements Socket.IO"""
-        
-        @self.sio.event
-        async def connect():
-            """Événement de connexion"""
-            self.connection_status.connected = True
-            self.connection_status.connection_time = time.time()
-            self.connection_status.reconnect_attempts = 0
-            self._update_connection_status(True)
-            self.logger.info("Connecté au serveur iBus WebSocket")
-            await self._trigger_callback('connected', {'message': 'Connecté au serveur iBus'})
-        
-        @self.sio.event
-        async def disconnect():
-            """Événement de déconnexion"""
-            self.connection_status.connected = False
-            self.connection_status.disconnect_time = time.time()
-            self._update_connection_status(False)
-            self.logger.info("Déconnecté du serveur iBus WebSocket")
-            await self._trigger_callback('disconnected', {'message': 'Déconnecté du serveur'})
-        
-        @self.sio.event
-        async def connect_error(data):
-            """Erreur de connexion"""
-            self.connection_status.reconnect_attempts += 1
-            self.logger.error(f"Erreur de connexion: {data}")
-            await self._trigger_callback('connect_error', {'error': str(data)})
-        
-        @self.sio.event
-        async def reconnect(attempt_number):
-            """Reconnexion réussie"""
-            self.logger.info(f"Reconnecté après {attempt_number} tentatives")
-            await self._trigger_callback('reconnected', {'attempts': attempt_number})
-        
-        @self.sio.event
-        async def reconnect_error(data):
-            """Erreur de reconnexion"""
-            self.logger.error(f"Erreur de reconnexion: {data}")
-            await self._trigger_callback('reconnect_error', {'error': str(data)})
-        
-        @self.sio.event
-        async def reconnect_failed():
-            """Échec de reconnexion"""
-            self.logger.error("Échec de la reconnexion")
-            await self._trigger_callback('reconnect_failed', {})
-        
-        # Événements spécifiques au serveur iBus
-        @self.sio.event
-        async def command_updated(data):
-            """Commande mise à jour par le serveur"""
-            self.logger.debug(f"Commande mise à jour: {data}")
-            await self._trigger_callback('command_updated', data)
-        
-        @self.sio.event
-        async def command_update_confirmed(data):
-            """Confirmation de mise à jour de commande"""
-            self.logger.info(f"Commande confirmée: {data.get('message', '')}")
-            await self._trigger_callback('command_update_confirmed', data)
-        
-        @self.sio.event
-        async def reset_confirmed(data):
-            """Confirmation de réinitialisation"""
-            self.logger.info(f"Reset confirmé: {data.get('message', '')}")
-            await self._trigger_callback('reset_confirmed', data)
-        
-        @self.sio.event
-        async def emergency_stop_confirmed(data):
-            """Confirmation d'arrêt d'urgence"""
-            self.logger.warning(f"Arrêt d'urgence confirmé: {data.get('message', '')}")
-            await self._trigger_callback('emergency_stop_confirmed', data)
-        
-        @self.sio.event
-        async def status_response(data):
-            """Réponse de statut du serveur"""
-            self.logger.debug(f"Statut reçu: {data}")
-            await self._trigger_callback('status_response', data)
-        
-        @self.sio.event
-        async def error_occurred(data):
-            """Erreur du serveur"""
-            self.logger.error(f"Erreur serveur: {data.get('error', '')} - {data.get('message', '')}")
-            await self._trigger_callback('error_occurred', data)
-        
-        @self.sio.event
-        async def client_connected(data):
-            """Nouveau client connecté"""
-            self.logger.info(f"Nouveau client connecté: {data}")
-            await self._trigger_callback('client_connected', data)
-        
-        @self.sio.event
-        async def client_disconnected(data):
-            """Client déconnecté"""
-            self.logger.info(f"Client déconnecté: {data}")
-            await self._trigger_callback('client_disconnected', data)
+    async def _handle_websocket_message(self, message: str):
+        """Traite les messages reçus du WebSocket"""
+        try:
+            data = json.loads(message)
+            event_type = data.get('type', 'unknown')
+            
+            if event_type == 'command_updated':
+                self.logger.debug(f"Commande mise à jour: {data}")
+                await self._trigger_callback('command_updated', data.get('data', {}))
+            elif event_type == 'command_update_confirmed':
+                self.logger.info(f"Commande confirmée: {data.get('message', '')}")
+                await self._trigger_callback('command_update_confirmed', data)
+            elif event_type == 'reset_confirmed':
+                self.logger.info(f"Reset confirmé: {data.get('message', '')}")
+                await self._trigger_callback('reset_confirmed', data)
+            elif event_type == 'emergency_stop_confirmed':
+                self.logger.warning(f"Arrêt d'urgence confirmé: {data.get('message', '')}")
+                await self._trigger_callback('emergency_stop_confirmed', data)
+            elif event_type == 'status_response':
+                self.logger.debug(f"Statut reçu: {data}")
+                await self._trigger_callback('status_response', data.get('data', {}))
+            elif event_type == 'error_occurred':
+                self.logger.error(f"Erreur serveur: {data.get('error', '')} - {data.get('message', '')}")
+                await self._trigger_callback('error_occurred', data)
+            elif event_type == 'client_connected':
+                self.logger.info(f"Nouveau client connecté: {data}")
+                await self._trigger_callback('client_connected', data.get('data', {}))
+            elif event_type == 'client_disconnected':
+                self.logger.info(f"Client déconnecté: {data}")
+                await self._trigger_callback('client_disconnected', data.get('data', {}))
+            else:
+                self.logger.debug(f"Message non reconnu: {data}")
+                
+        except json.JSONDecodeError as e:
+            self.logger.error(f"Erreur de décodage JSON: {e}")
+        except Exception as e:
+            self.logger.error(f"Erreur lors du traitement du message: {e}")
+    
+    async def _receive_messages(self):
+        """Réception continue des messages WebSocket"""
+        try:
+            async for message in self.websocket:
+                await self._handle_websocket_message(message)
+        except websockets.exceptions.ConnectionClosed:
+            self.logger.info("Connexion WebSocket fermée")
+            await self._handle_disconnect()
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la réception: {e}")
+            await self._handle_disconnect()
+    
+    async def _handle_disconnect(self):
+        """Gère la déconnexion"""
+        self.connection_status.connected = False
+        self.connection_status.disconnect_time = time.time()
+        self._update_connection_status(False)
+        self.logger.info("Déconnecté du serveur iBus WebSocket")
+        await self._trigger_callback('disconnected', {'message': 'Déconnecté du serveur'})
     
     async def _trigger_callback(self, event: str, data: Any):
         """Déclenche les callbacks pour un événement"""
@@ -243,20 +204,44 @@ class WebSocketIBusClient(IBusClientInterface):
             True si la connexion réussit, False sinon
         """
         try:
-            await self.sio.connect(self.server_url)
-            # Attendre un peu pour confirmer la connexion
-            await asyncio.sleep(0.5)
+            # Connexion WebSocket natif
+            self.websocket = await websockets.connect(self.server_url)
+            
             # Mettre à jour le statut de connexion
+            self.connection_status.connected = True
+            self.connection_status.connection_time = time.time()
+            self.connection_status.reconnect_attempts = 0
             self._update_connection_status(True)
-            return self.is_connected
+            
+            # Démarrer la tâche de réception des messages
+            self._receive_task = asyncio.create_task(self._receive_messages())
+            
+            self.logger.info("Connecté au serveur iBus WebSocket")
+            await self._trigger_callback('connected', {'message': 'Connecté au serveur iBus'})
+            
+            return True
         except Exception as e:
             self.logger.error(f"Erreur de connexion: {e}")
+            await self._trigger_callback('connect_error', {'error': str(e)})
             return False
     
     async def disconnect(self):
         """Se déconnecte du serveur WebSocket"""
         if self.connection_status.connected:
-            await self.sio.disconnect()
+            # Arrêter la tâche de réception
+            if self._receive_task:
+                self._receive_task.cancel()
+                try:
+                    await self._receive_task
+                except asyncio.CancelledError:
+                    pass
+            
+            # Fermer la connexion WebSocket
+            if self.websocket:
+                await self.websocket.close()
+                self.websocket = None
+            
+            await self._handle_disconnect()
     
     async def send_command(self, command: IBusChannelValues) -> bool:
         """
@@ -299,7 +284,14 @@ class WebSocketIBusClient(IBusClientInterface):
                 'aux9': command.aux9,
                 'aux10': command.aux10
             }
-            await self.sio.emit('update_command', command_dict)
+            # Créer un message JSON pour WebSocket natif
+            message = {
+                'type': 'update_command',
+                'data': command_dict
+            }
+            
+            # Envoyer via WebSocket natif
+            await self.websocket.send(json.dumps(message))
             self._update_command_sent()
             self.logger.debug(f"Commande envoyée: {command_dict}")
             return True
@@ -347,7 +339,11 @@ class WebSocketIBusClient(IBusClientInterface):
             return False
         
         try:
-            await self.sio.emit('reset_command')
+            # Envoyer via WebSocket natif
+            message = {
+                'type': 'reset_command'
+            }
+            await self.websocket.send(json.dumps(message))
             self.logger.info("Commande de reset envoyée")
             return True
         except Exception as e:
@@ -366,7 +362,11 @@ class WebSocketIBusClient(IBusClientInterface):
             return False
         
         try:
-            await self.sio.emit('emergency_stop')
+            # Envoyer via WebSocket natif
+            message = {
+                'type': 'emergency_stop'
+            }
+            await self.websocket.send(json.dumps(message))
             self.logger.warning("Arrêt d'urgence envoyé")
             return True
         except Exception as e:
@@ -385,7 +385,11 @@ class WebSocketIBusClient(IBusClientInterface):
             return None
         
         try:
-            await self.sio.emit('get_status')
+            # Envoyer via WebSocket natif
+            message = {
+                'type': 'get_status'
+            }
+            await self.websocket.send(json.dumps(message))
             self.logger.debug("Demande de statut envoyée")
             
             # Pour l'instant, retourner un statut basique

@@ -26,7 +26,7 @@ pytest-cov>=2.0.0
 # =============================================================================
 
 # Communication WebSocket et MQTT
-python-socketio>=5.8.0
+websockets>=10.0
 aiohttp>=3.8.0
 asyncio-mqtt>=0.13.0
 

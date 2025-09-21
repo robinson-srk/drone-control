@@ -206,7 +206,7 @@ async def start_orchestrator(request: StartRequest):
             target_position=tuple(request.target_position),
             target_yaw=request.target_yaw,
             mass=request.mass,
-            loop_rate_hz=1,
+            loop_rate_hz=request.loop_rate_hz,
             enable_offset_estimation=request.enable_offset_estimation,
             ibus_client_type=request.ibus_client_type
         )

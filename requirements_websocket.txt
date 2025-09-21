@@ -1,4 +1,0 @@
-# Dépendances pour le client WebSocket iBus
-python-socketio>=5.8.0
-aiohttp>=3.8.0
-asyncio-mqtt>=0.13.0

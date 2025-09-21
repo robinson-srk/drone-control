@@ -365,6 +365,12 @@ class DroneOrchestrator:
     async def disarm(self):
         """Désarme le drone"""
         self.armed = False
+        
+        # Reset du contrôleur pour éviter l'accumulation d'erreurs d'intégration
+        if self.controller:
+            self.controller.reset()
+            self.log("🔄 Contrôleur réinitialisé")
+        
         try:
             if self.ibus_client:
                 await self.ibus_client.disconnect()

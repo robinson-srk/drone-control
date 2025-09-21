@@ -357,10 +357,11 @@ class DroneOrchestrator:
             
             self.armed = True
             self.log("🔓 Drone armé - Prêt au vol")
+            return True
         except Exception as e:
             self.log(f"❌ Erreur lors de l'armement: {e}", "ERROR")
             self.armed = False
-            raise
+            return False
     
     async def disarm(self):
         """Désarme le drone"""

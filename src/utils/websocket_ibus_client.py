@@ -204,8 +204,9 @@ class WebSocketIBusClient(IBusClientInterface):
             True si la connexion réussit, False sinon
         """
         try:
-            # Connexion WebSocket natif
-            self.websocket = await websockets.connect(self.server_url)
+            # Connexion WebSocket natif avec endpoint /ws
+            websocket_url = f"{self.server_url}/ws"
+            self.websocket = await websockets.connect(websocket_url)
             
             # Mettre à jour le statut de connexion
             self.connection_status.connected = True

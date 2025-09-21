@@ -67,6 +67,14 @@ class DroneOrchestrator:
         # État de contrôle
         self.armed = False
         self.running = False
+        
+        # Dernières commandes iBus pour le stream SSE
+        self.last_ibus_command = {
+            "throttle": 1000,
+            "roll": 1500,
+            "pitch": 1500,
+            "yaw": 1500
+        }
         self.control_task: Optional[asyncio.Task] = None
         
         # Statistiques
@@ -234,6 +242,7 @@ class DroneOrchestrator:
                 "armed": self.armed,
                 "loop_count": self.loop_count,
                 "uptime": getattr(self, 'uptime', 0.0),
+                "ibus_commands": self.last_ibus_command,
                 "timestamp": time.time()
             }
         }
@@ -394,6 +403,14 @@ class DroneOrchestrator:
             roll = int(ibus_cmd.roll_us)
             pitch = int(ibus_cmd.pitch_us)
             yaw = int(ibus_cmd.yaw_us)
+            
+            # Stocker les dernières commandes pour le stream SSE
+            self.last_ibus_command = {
+                "throttle": throttle,
+                "roll": roll,
+                "pitch": pitch,
+                "yaw": yaw
+            }
             
             # Mise à jour des commandes
             # Envoyer les commandes via l'interface commune

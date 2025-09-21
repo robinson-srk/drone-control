@@ -229,7 +229,8 @@
         .orientation-display,
         .velocity-display,
         .target-display,
-        .status-display {
+        .status-display,
+        .ibus-commands-display {
             display: flex;
             flex-direction: column;
             gap: 8px;
@@ -569,6 +570,29 @@
                             <div class="status-item">
                                 <span class="status-label">Uptime:</span>
                                 <span class="status-value" id="uptime">0.0s</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Commandes iBus -->
+                    <div class="state-section">
+                        <h4>🎛️ Commandes iBus (µs)</h4>
+                        <div class="ibus-commands-display">
+                            <div class="coord">
+                                <span class="coord-label">Throttle:</span>
+                                <span class="coord-value" id="ibus-throttle">1000</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Roll:</span>
+                                <span class="coord-value" id="ibus-roll">1500</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Pitch:</span>
+                                <span class="coord-value" id="ibus-pitch">1500</span>
+                            </div>
+                            <div class="coord">
+                                <span class="coord-label">Yaw:</span>
+                                <span class="coord-value" id="ibus-yaw">1500</span>
                             </div>
                         </div>
                     </div>
@@ -1064,6 +1088,10 @@
                 document.getElementById('vel-x').textContent = 'N/A';
                 document.getElementById('vel-y').textContent = 'N/A';
                 document.getElementById('vel-z').textContent = 'N/A';
+                document.getElementById('ibus-throttle').textContent = 'N/A';
+                document.getElementById('ibus-roll').textContent = 'N/A';
+                document.getElementById('ibus-pitch').textContent = 'N/A';
+                document.getElementById('ibus-yaw').textContent = 'N/A';
                 return;
             }
 
@@ -1094,6 +1122,14 @@
             document.getElementById('armed-status').style.color = state.armed ? '#e74c3c' : '#95a5a6';
             document.getElementById('loop-count').textContent = state.loop_count.toLocaleString();
             document.getElementById('uptime').textContent = state.uptime.toFixed(1) + 's';
+
+            // Mise à jour des commandes iBus
+            if (state.ibus_commands) {
+                document.getElementById('ibus-throttle').textContent = state.ibus_commands.throttle;
+                document.getElementById('ibus-roll').textContent = state.ibus_commands.roll;
+                document.getElementById('ibus-pitch').textContent = state.ibus_commands.pitch;
+                document.getElementById('ibus-yaw').textContent = state.ibus_commands.yaw;
+            }
         }
 
         // Nettoyage à la fermeture

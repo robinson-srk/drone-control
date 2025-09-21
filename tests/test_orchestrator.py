@@ -190,6 +190,25 @@ class TestDroneOrchestrator:
         assert call_args.roll == 1000
         assert call_args.pitch == 1100
         assert call_args.yaw == 1000
+
+    @pytest.mark.asyncio
+    async def test_send_ibus_command_updates_last_command(self, orchestrator):
+        """Test que send_ibus_command met à jour last_ibus_command"""
+        ibus_cmd = IBusCommand(
+            throttle_us=1600,
+            roll_us=1200,
+            pitch_us=1300,
+            yaw_us=1100
+        )
+        
+        success = await orchestrator.send_ibus_command(ibus_cmd)
+        assert success
+        
+        # Vérifier que last_ibus_command a été mis à jour
+        assert orchestrator.last_ibus_command["throttle"] == 1600
+        assert orchestrator.last_ibus_command["roll"] == 1200
+        assert orchestrator.last_ibus_command["pitch"] == 1300
+        assert orchestrator.last_ibus_command["yaw"] == 1100
     
     @pytest.mark.asyncio
     async def test_context_manager(self, mock_t265, mock_ibus_client):
@@ -428,6 +447,35 @@ class TestOrchestratorIntegration:
         assert "pitch" in data["orientation"]
         assert "yaw" in data["orientation"]
         assert "quaternion" in data["orientation"]
+
+    @pytest.mark.asyncio
+    async def test_get_state_includes_ibus_commands(self, orchestrator):
+        """Test que _get_state inclut les commandes iBus"""
+        # Mock de l'état du T265
+        mock_state = MockDroneState(x=1.0, y=2.0, z=3.0, vx=0.1, vy=0.2, vz=0.3)
+        orchestrator.t265.get_calibrated_state = AsyncMock(return_value=mock_state)
+        
+        # Définir des commandes iBus de test
+        orchestrator.last_ibus_command = {
+            "throttle": 1544,
+            "roll": 1499,
+            "pitch": 1501,
+            "yaw": 1500
+        }
+        
+        # Exécuter _get_state
+        result = await orchestrator._get_state()
+        
+        # Vérifications
+        assert result["success"] is True
+        assert result["data"] is not None
+        
+        data = result["data"]
+        assert "ibus_commands" in data
+        assert data["ibus_commands"]["throttle"] == 1544
+        assert data["ibus_commands"]["roll"] == 1499
+        assert data["ibus_commands"]["pitch"] == 1501
+        assert data["ibus_commands"]["yaw"] == 1500
 
 
 class TestOrchestratorPerformance:

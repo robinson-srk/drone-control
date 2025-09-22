@@ -369,3 +369,4 @@ L'interface commune iBus offre une solution élégante pour unifier les clients 
 - ✅ Gestion d'erreurs robuste
 - ✅ Extensible et maintenable
 
+

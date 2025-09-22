@@ -108,33 +108,44 @@ class TestWebSocketIBusClient:
         """Test la déconnexion"""
         client.connection_status.connected = True
         
-        # Mock du WebSocket et de la tâche de réception
+        # Mock du WebSocket
         mock_websocket = AsyncMock()
         mock_websocket.close = AsyncMock()
         client.websocket = mock_websocket
         
-        mock_task = AsyncMock()
-        mock_task.cancel = MagicMock()
-        mock_task.__await__ = lambda self: iter([])  # Rendre awaitable
-        client._receive_task = mock_task
+        # Créer une vraie tâche asyncio pour _receive_task
+        async def dummy_receive():
+            await asyncio.sleep(1)  # Tâche qui attend indéfiniment
+        
+        client._receive_task = asyncio.create_task(dummy_receive())
         
         await client.disconnect()
         
         mock_websocket.close.assert_called_once()
-        mock_task.cancel.assert_called_once()
+        assert client._receive_task.cancelled()
     
     @pytest.mark.asyncio
     async def test_send_command_success(self, client):
         """Test l'envoi d'une commande réussie"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         command = IBusChannelValues(throttle=1500, roll=1200, pitch=1300, yaw=1100)
         
-        with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
-            result = await client.send_command(command)
-            
-            assert result is True
-            mock_emit.assert_called_once_with('update_command', asdict(command))
+        # Mock du WebSocket
+        mock_websocket = AsyncMock()
+        mock_websocket.send = AsyncMock()
+        client.websocket = mock_websocket
+        
+        result = await client.send_command(command)
+        
+        assert result is True
+        mock_websocket.send.assert_called_once()
+        # Vérifier que le message JSON contient les bonnes données
+        call_args = mock_websocket.send.call_args[0][0]
+        message = json.loads(call_args)
+        assert message['type'] == 'update_command'
+        assert message['data']['throttle'] == 1500
     
     @pytest.mark.asyncio
     async def test_send_command_not_connected(self, client):
@@ -151,15 +162,18 @@ class TestWebSocketIBusClient:
     async def test_send_command_error(self, client):
         """Test l'envoi d'une commande avec erreur"""
         client.connection_status.connected = True
+        client._is_connected = True  # Mettre à jour la propriété héritée
         
         command = IBusChannelValues(throttle=1500)
         
-        with patch.object(client.sio, 'emit', new_callable=AsyncMock) as mock_emit:
-            mock_emit.side_effect = Exception("Emit failed")
-            
-            result = await client.send_command(command)
-            
-            assert result is False
+        # Mock du WebSocket avec erreur
+        mock_websocket = AsyncMock()
+        mock_websocket.send = AsyncMock(side_effect=Exception("Send failed"))
+        client.websocket = mock_websocket
+        
+        result = await client.send_command(command)
+        
+        assert result is False
     
     @pytest.mark.asyncio
     async def test_send_throttle(self, client):

@@ -297,3 +297,4 @@ Ces scripts de test garantissent que l'interface WebSocket iBus fonctionne corre
 
 **Recommandation :** Exécutez `test_websocket_suite.py` avant chaque déploiement pour une validation complète.
 
+

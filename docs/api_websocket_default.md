@@ -214,3 +214,4 @@ Ce script teste :
 
 L'API utilise maintenant WebSocket par défaut pour une communication iBus plus fiable, tout en gardant la flexibilité de choisir le type de client selon les besoins. L'interface commune permet une transition transparente entre les deux implémentations.
 
+
